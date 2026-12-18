@@ -6,3 +6,4 @@ Icons        Phosphor Icons, MIT, Copyright (c) 2023 Phosphor Icons
              The rescue boat and the shield mark were drawn for JalKavach.
 Archivo      The Archivo Project Authors, SIL Open Font License 1.1
 Anek         The Anek Project Authors (Ek Type), SIL Open Font License 1.1
+Street tiles  OpenFreeMap, © OpenMapTiles, data from OpenStreetMap (openfreemap.org)

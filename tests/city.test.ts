@@ -118,6 +118,20 @@ test("forwards count once and wait for a check, while repeats and conflicts are 
   assert.ok(!brief.suggestions.some((s) => s.caseId.startsWith("r")));
 });
 
+test("an all-clear only touches the rescue right beside it, never a newer one down the road", async () => {
+  const lane = at(17.3829, 78.4993), safe = { details: "Water has gone down and everyone is safe now. No need of boats.", people: 0, depth: "ankle" };
+  const brief = await assess(input([
+    row("lane", { details: "11 people waiting on the terrace", people: 11, point: lane }),
+    row("road", { details: "3 of us on the roof", people: 3, point: at(17.3841, 78.5012), created: 1_200_000 }),
+    row("clear", { ...safe, point: at(17.383, 78.4995), created: 1_300_000 }),
+    row("stray", { ...safe, point: at(17.3795, 78.4975), created: 1_300_000 }),
+  ]), cacheOnlyGateway(), null);
+  assert.ok(brief.cases.lane.flags.some((f) => /everyone is safe/.test(f)));
+  assert.deepEqual(brief.cases.road.flags, []);
+  assert.equal(brief.cases.stray.same, null);
+  assert.ok(brief.checks.some((c) => c.caseId === "lane" && c.about === "resolution"));
+});
+
 test("Gemini's reading adds a translation and flags a message that disagrees with its form", async () => {
   const ai: AiGateway = {
     stats: () => ({ live_calls: 1, failures: 0, last_model: "test", degraded: false }),
@@ -196,6 +210,21 @@ test("an approved suggestion sends a demo boat along streets to the people and o
   assert.equal((await client(url)("city")).demo, false);
 });
 
+test("clearing the demo puts a real person on a demo boat back in the queue", async (t) => {
+  const { url, admin, demo } = await open(t);
+  const person = client(url);
+  const { id } = await person("reports", { place: "Real lane", people: 3, priority: "urgent", phone: "", details: "Real report", point: at(17.384, 78.4905) }, 201);
+  await admin("demo", { action: "start" });
+  const boat = (await admin("desk")).units.find((u: any) => u.name === "Boat 1");
+  await admin("units/" + boat.id + "/action", { action: "assign", caseId: id, seats: 3, first: true });
+  assert.equal((await person("mine"))[0].crewDemo, true);
+  for (let i = 0, now = Date.now(); i < 60 && !(await person("mine"))[0].picked; i++) demo.tick((now += 1000));
+  assert.equal((await person("mine"))[0].picked, 3);
+  await admin("demo", { action: "clear" });
+  const [mine] = await person("mine");
+  assert.deepEqual([mine.picked, mine.assigned, mine.crew, mine.closed], [0, 0, undefined, undefined]);
+});
+
 test("the public map says when it includes demo reports", async (t) => {
   const { url, admin } = await open(t);
   const person = client(url);
@@ -205,6 +234,18 @@ test("the public map says when it includes demo reports", async (t) => {
   assert.equal((await person("nearby", at(17.3796, 78.4945))).demo, true);
   await admin("demo", { action: "stop" });
   assert.equal((await person("city")).demo, true);
+});
+
+test("a forwarded rumour never colours the public map unless an administrator reviews it", async (t) => {
+  const { url, admin } = await open(t);
+  const person = client(url);
+  const { id } = await person("reports", { place: "Chaderghat", people: 300, priority: "critical", depth: "chest", phone: "", details: "FORWARDED AS RECEIVED: the dam has broken, share with everyone fast!!!", point: at(17.3815, 78.4921) }, 201);
+  const d = await settle(admin, (d) => d.brief?.cases[id]);
+  assert.equal(d.brief.cases[id].tier, "weak");
+  assert.equal((await person("flood-map")).cells.length, 0);
+  assert.equal((await person("nearby", at(17.3815, 78.4921))).count, 0);
+  await admin("cases/" + id + "/review", { priority: "critical", updated: d.cases[0].updated });
+  assert.equal((await person("flood-map")).cells.length, 1);
 });
 
 test("streets join up and movement never overshoots the goal", () => {

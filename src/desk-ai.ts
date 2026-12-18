@@ -28,6 +28,7 @@ export type Suggestion = { id: string; caseId: string; unitId: string; seats: nu
 export type Check = { id: string; caseId: string; question: string; english: string; source: AiSource; about: Question["about"] };
 export type Brief = { at: number; gemini: { on: boolean; down: boolean; calls: number; model: string | null }; cases: Record<string, Reading>; order: string[]; suggestions: Suggestion[]; checks: Check[]; waiting: { caseId: string; reason: string }[] };
 
+const REACH_KM = 6, BESIDE_KM = 0.15;
 const sum = (list: { seats: number }[]) => list.reduce((n, s) => n + s.seats, 0);
 export const freeSeats = (u: DeskUnit) => u.capacity - sum(u.stops) - sum(u.aboard);
 
@@ -83,6 +84,16 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
   let serial = 0;
   const links = await linkReports({ fresh: pairs, refs: [], byId, vectors: new Map(), places, nextId: () => "n" + ++serial }, ai, cache);
   const linkOf = new Map(links.map((l) => [l.report_id, l]));
+  // Without Gemini's judgement, "everyone is safe" may only touch the case right beside it.
+  const calls = pairs.filter((p) => !["info", "all_clear"].includes(p.parsed.need_type));
+  for (const p of pairs) {
+    const link = linkOf.get(p.raw.id)!;
+    if (calls.includes(p) || !link.incident_id || link.source === "live" || link.source === "cache") continue;
+    const here = byCase.get(p.raw.id)!.point;
+    const [beside] = calls.map((q) => ({ q, km: haversineKm(byCase.get(q.raw.id)!.point, here) })).filter((x) => x.km <= BESIDE_KM).sort((a, b) => a.km - b.km);
+    const to = beside && linkOf.get(beside.q.raw.id)!.incident_id;
+    Object.assign(link, to ? { incident_id: to, related_report_id: beside.q.raw.id } : { incident_id: null, decision: "noted", relation: null, related_report_id: null });
+  }
   // What the administrator joined stays joined, along with anything already matched to it.
   for (const c of cases) {
     const mine = linkOf.get(c.id), target = c.same && linkOf.get(c.same)?.incident_id;
@@ -135,7 +146,9 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const c = primary.get(p.incident_id), i = incidents.get(p.incident_id)!, u = units.find((x) => x.id === p.resource_id);
     const seats = u && c ? Math.min(freeSeats(u), need(c), Math.max(1, i.outstanding)) : 0;
     if (p.kind !== "respond" || !c || !u || seats < 1) return [];
-    const km = haversineKm(u.point, c.point), shelter = nearestRelief(relief, c.point, seats);
+    const km = haversineKm(u.point, c.point);
+    if (km > REACH_KM) return []; // too far to help in time, so it stays on the waiting list
+    const shelter = nearestRelief(relief, c.point, seats);
     const reason = p.reason_source === "rule" ? plainReason(i, readings[c.id], u, km) : p.reason;
     return [{ id: u.id + ":" + c.id, caseId: c.id, unitId: u.id, seats, km: +km.toFixed(1), reliefId: shelter?.id ?? null, reason, source: p.reason_source, band: i.band }];
   });
@@ -158,7 +171,7 @@ export function nearestRelief(list: DeskRelief[], from: Spot, seats = 1): DeskRe
 }
 function plainReason(i: Incident, r: Reading, u: DeskUnit, km: number): string {
   const facts = [i.people.supported ? i.people.supported.max + " people" : "", i.water_level ? i.water_level + "-deep water" : "", r.vulnerable ? "someone who needs extra care" : ""].filter(Boolean).join(", ");
-  return (facts || "Open rescue") + ". " + u.name + " is " + km.toFixed(1) + " km away with " + freeSeats(u) + " free seats" + (r.sources > 1 ? ", and " + r.sources + " separate people reported it" : "") + ".";
+  return (facts || "Open rescue") + ". " + u.name + " is " + km.toFixed(1) + " km away with " + freeSeats(u) + " free seat" + (freeSeats(u) === 1 ? "" : "s") + (r.sources > 1 ? ", and " + r.sources + " separate people reported it" : "") + ".";
 }
 
 /** Keeps one brief per city fresh: rules at once, then Gemini when it answers. */

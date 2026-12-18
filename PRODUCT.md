@@ -2,7 +2,7 @@
 
 ## Platform
 
-The resident page opens at the root. Ground and boat crews open /operator. Administrators open /admin. All three pages share the same server. The map starts at Sreenidhi Institute with a Musi River view and regional overview available.
+The resident page opens at the root. Ground and boat crews open /operator. City administrators open /admin. Super administrators open /super to add cities. All pages share the same server. The resident page asks for the person's location in a pop-up and centres the map on them. Until then it shows Hyderabad.
 
 ## Goals
 
@@ -10,7 +10,11 @@ Residents can submit an exact location and group size under pressure, check near
 
 ## Operating limits
 
-One installation serves one organization. The desk begins empty. No automatic dispatch, synthetic activity or guessed locations. The service requires an actively monitored desk. A report counts as a user submission until reviewed. A location marker represents a measured or manually supplied point. Route geometry records operator positions and dispatcher intent only.
+One installation serves one organization with a desk per city. Hyderabad is set up with the shelters used in September 2025 and a record of past floods. No automatic dispatch or guessed locations. The demo is the only synthetic activity. An administrator starts it, every record it makes is marked Demo, and clearing it leaves real records alone. The service requires an actively monitored desk. A report counts as a user submission until reviewed. A location marker represents a measured or manually supplied point. Route geometry records operator positions and dispatcher intent only.
+
+## Gemini
+
+Gemini works only inside the administrator page. It reads reports in any language, matches repeats, points out conflicts and suggests which crew to send. The administrator approves every crew. Without `GEMINI_API_KEY` the same steps run on rules and the page says so. Forwarded rumours wait for a check and never colour the public map.
 
 ## Access and privacy
 

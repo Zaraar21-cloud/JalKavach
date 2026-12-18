@@ -1,59 +1,84 @@
 import { h, icon } from "./dom.js";
 import { vessel } from "./vessel.js";
 import { shade } from "./flood-map.js";
-const home = { lat: 17.45592, lng: 78.66684 };
-const river = { lat: 17.3816, lng: 78.5053 };
+
 const campusLabels = [
-  ["Central Library", 17.456611, 78.6668054, 15.4],
-  ["Admin Block", 17.455255, 78.666539, 15.4],
-  ["Canteen", 17.45421, 78.66655, 16.2],
-  ["Block 1", 17.45604, 78.66604, 16.35],
-  ["Block 2", 17.45585, 78.66712, 16.35],
-  ["Vaughn College", 17.45555, 78.66771, 17.35],
-  ["Thermal lab", 17.45718, 78.66747, 16.6],
-  ["Outer Ring Road", 17.45531, 78.66905, 15],
+  ["Central Library", 17.456611, 78.6668054],
+  ["Admin Block", 17.455255, 78.666539],
+  ["Canteen", 17.45421, 78.66655],
 ];
-const towns = [
-  ["Ghatkesar", 17.45108, 78.6843],
-  ["Uppal", 17.40251, 78.56126],
-  ["Boduppal", 17.42008, 78.58278],
-  ["Pocharam", 17.43661, 78.64222],
-  ["Nacharam", 17.42849, 78.55281],
-  ["Malkajgiri", 17.45118, 78.5369],
-  ["Nagaram", 17.48918, 78.60173],
-];
-const districts = [
-  ["Chaderghat", 17.3825, 78.4895],
-  ["Malakpet", 17.3703, 78.5015],
-  ["Amberpet", 17.3935, 78.513],
-  ["Moosarambagh", 17.369, 78.5175],
-  ["Kachiguda", 17.391, 78.4935],
-];
-const points = [
-  ["MGBS", 17.378, 78.484],
-  ["Malakpet Metro", 17.3772, 78.494],
-];
+const river = { lat: 17.3816, lng: 78.5005 };
 const xy = (p) => [p.lng, p.lat];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const inCity = (p) => p.lng >= 78.39 && p.lng <= 78.72 && p.lat >= 17.32 && p.lat <= 17.54;
-const atCampus = (p) => Math.abs(p.lng - home.lng) < 0.008 && Math.abs(p.lat - home.lat) < 0.008;
-function art(kind, name) {
-  return h(
-    "div",
-    { class: "land " + kind },
-    h("i", {}, icon(kind === "office" ? "house" : "pin", 16)),
-    h("span", {}, name),
-  );
+const POLL = 3500; // crews glide from one desk update to the next
+const MX = Math.cos((17.38 * Math.PI) / 180) * 111320,
+  MY = 110574;
+const metres = (a, b) => Math.hypot((a.lng - b.lng) * MX, (a.lat - b.lat) * MY);
+const collection = (features) => ({ type: "FeatureCollection", features });
+
+/** A ring of points, so past flood areas scale with the map. */
+const circle = (c, radius) =>
+  Array.from({ length: 49 }, (_, i) => {
+    const a = (i / 48) * 2 * Math.PI;
+    return [c.lng + (Math.cos(a) * radius) / MX, c.lat + (Math.sin(a) * radius) / MY];
+  });
+
+// Full street detail for anywhere, drawn in our colours, when the device is online.
+// The bundled Hyderabad map stays underneath and takes over if this source fails.
+const ONLINE = "https://tiles.openfreemap.org/planet";
+function onlineLayers() {
+  const from = { source: "world" };
+  const line = (id, classes, color, w, min = 0) => ({
+    id: "world-" + id,
+    type: "line",
+    ...from,
+    "source-layer": "transportation",
+    minzoom: min,
+    filter: ["match", ["get", "class"], classes, true, false],
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 10, w * 0.16, 14, w, 18, w * 5] },
+  });
+  const major = ["motorway", "trunk", "primary"],
+    medium = ["secondary", "tertiary"],
+    minor = ["minor", "service"];
+  return [
+    { id: "world-park", type: "fill", ...from, "source-layer": "park", paint: { "fill-color": "#d3e8d8" } },
+    { id: "world-green", type: "fill", ...from, "source-layer": "landcover", filter: ["match", ["get", "class"], ["grass", "wood"], true, false], paint: { "fill-color": "#d3e8d8", "fill-opacity": 0.75 } },
+    { id: "world-water", type: "fill", ...from, "source-layer": "water", paint: { "fill-color": "#93cdf5" } },
+    { id: "world-river", type: "line", ...from, "source-layer": "waterway", paint: { "line-color": "#68b7ed", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 10, ["match", ["get", "class"], "river", 2, 0.4], 14, ["match", ["get", "class"], "river", 13, 2.5], 18, ["match", ["get", "class"], "river", 60, 10]] } },
+    { id: "world-building", type: "fill", ...from, "source-layer": "building", minzoom: 15, paint: { "fill-color": "#d5dee7", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 15.8, 1] } },
+    line("path", ["path", "track"], "#ffffff", 0.9, 15),
+    line("minor", minor, "#ffffff", 2.6, 12.5),
+    line("rail", ["rail", "transit"], "#b5c1cd", 1.2, 12),
+    line("medium-edge", medium, "#cbd6df", 6.2, 11),
+    line("major-edge", major, "#b6c8d6", 8.4, 9),
+    line("medium", medium, "#ffffff", 4.8, 11),
+    line("major", major, "#fffdf8", 6.6, 9),
+  ];
 }
+const text = (id, layer, extra) => ({
+  id: "world-" + id,
+  type: "symbol",
+  source: "world",
+  "source-layer": layer,
+  ...extra,
+  paint: { "text-color": "#4b6178", "text-halo-color": "#ffffff", "text-halo-width": 1.6, ...extra.paint },
+});
+const english = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "name"]];
+const onlineText = () => [
+  text("street-name", "transportation_name", { minzoom: 15, layout: { "symbol-placement": "line", "text-field": english, "text-font": ["Noto Sans Regular"], "text-size": 12 } }),
+  text("place-name", "place", { filter: ["match", ["get", "class"], ["city", "town", "village", "suburb", "quarter", "neighbourhood"], true, false], layout: { "text-field": english, "text-font": ["Noto Sans Bold"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 12, 15, 15], "text-padding": 14, "text-max-width": 8 } }),
+];
+
 export async function createMap(box, on) {
-  let items = [],
-    map,
-    pins = [],
-    heatCells = [],
+  let map, GL,
+    cells = [],
     heatMode = "off",
     selecting = false,
-    mode = "local";
-  let previous = new Map();
+    mode = "",
+    items = [],
+    frame = 0;
+  let city = { center: { lat: 17.3765, lng: 78.487 }, radiusKm: 45, name: "Hyderabad" };
   const sources = await Promise.all(
     ["base", "region", "campus"].map(async (name) => {
       const response = await fetch("/geo/" + name + ".json");
@@ -61,334 +86,341 @@ export async function createMap(box, on) {
       return response.json();
     }),
   );
-  const base = { type: "FeatureCollection", features: sources.flatMap((g) => g.features) };
+  const base = collection(sources.flatMap((g) => g.features));
   const heat = h("canvas", { class: "heat-surface", "aria-hidden": "true" });
   const credits = document.querySelector(".credits");
   let auto = true;
-  credits.addEventListener("click", () => {
-    auto = false;
-  });
+  credits.addEventListener("click", () => (auto = false));
   const collapse = () => {
     if (auto && !credits.matches(":focus-within")) credits.open = false;
   };
   box.addEventListener("pointerdown", collapse);
   setTimeout(collapse, 6500);
+
+  // Street corners near a spot give the heatmap its shape, so it spreads along streets.
+  const corners = new Map();
+  for (const f of sources[0].features) {
+    if (!["minor", "medium", "major"].includes(f.properties.kind)) continue;
+    for (const l of f.geometry.coordinates)
+      for (const [lng, lat] of l) {
+        const key = Math.floor(lng * 250) + "/" + Math.floor(lat * 250);
+        if (!corners.has(key)) corners.set(key, []);
+        corners.get(key).push({ lng, lat });
+      }
+  }
+  const shapes = new Map();
+  function shapeOf(c) {
+    const key = c.lng + "/" + c.lat;
+    if (shapes.has(key)) return shapes.get(key);
+    const x = Math.floor(c.lng * 250),
+      y = Math.floor(c.lat * 250),
+      near = [];
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (const p of corners.get(x + i + "/" + (y + j)) ?? []) {
+          const d = metres(p, c);
+          if (d < 520) near.push({ ...p, w: Math.exp(-((d / 290) ** 2)) });
+        }
+    const step = Math.max(1, Math.ceil(near.length / 56));
+    const shape = [{ ...c, w: 1 }, ...near.filter((_, i) => i % step === 0)];
+    shapes.set(key, shape);
+    return shape;
+  }
   function redraw() {
     const w = box.clientWidth,
-      h = box.clientHeight,
-      dpr = Math.min(devicePixelRatio, 2);
-    if (!w || !h) return;
-    if (heat.width !== Math.floor(w * dpr) || heat.height !== Math.floor(h * dpr)) {
-      heat.width = w * dpr;
-      heat.height = h * dpr;
-    }
-    const ctx = heat.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    shade(
-      ctx,
-      heatCells,
-      heatMode,
-      (p) => {
-        const q = map.project(xy(p));
-        return [q.x, q.y];
-      },
-      map.getZoom(),
-      w,
-      h,
-    );
+      hgt = box.clientHeight;
+    if (!w || !hgt) return;
+    shade(heat, cells, heatMode, shapeOf, (p) => map.project(xy(p)), map.getZoom(), w, hgt);
   }
   function moved() {
-    const center = map.getCenter(),
-      next = !inCity(center)
-        ? "outside"
-        : atCampus(center)
-          ? "campus"
-          : Math.abs(center.lng - river.lng) < 0.05 && Math.abs(center.lat - river.lat) < 0.04
-            ? "river"
-            : "city";
-    if (next !== mode) {
-      mode = next;
-      on.mode(next);
-    }
+    const c = map.getCenter(),
+      next = metres(c, city.center) / 1000 > city.radiusKm ? "away" : metres(c, river) < 3800 && map.getZoom() > 12.6 ? "river" : "city";
+    if (next === mode) return;
+    mode = next;
+    on.mode(next);
   }
+
   const vector = (id, color, w, kind = id) => ({
     id,
     type: "line",
     source: "base",
     filter: ["==", ["get", "kind"], kind],
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: {
-      "line-color": color,
-      "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 11, w * 0.22, 14, w, 17, w * 3.25],
-    },
+    paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 11, w * 0.22, 14, w, 17, w * 3.25] },
   });
   const layers = [
-    { id: "land", type: "background", paint: { "background-color": "#e9edf1" } },
-    ...["green", "water"].map((id, i) => ({
-      id,
-      type: "fill",
-      source: "base",
-      filter: ["==", ["get", "kind"], id],
-      paint: { "fill-color": i ? "#96cff4" : "#c4e2cb" },
-    })),
-    vector("drain", "#91caf5", 4),
-    vector("river", "#68b7ed", 19),
-    vector("minor", "#ffffff", 2.15),
-    vector("rail", "#bcc5cf", 2),
-    vector("mid-edge", "#cdd6dc", 5, "medium"),
-    vector("major-edge", "#b9cad6", 6, "major"),
-    vector("medium", "#fff", 4),
-    vector("major", "#fffdf8", 4.6),
+    { id: "land", type: "background", paint: { "background-color": "#e9eef3" } },
+    ...["green", "water"].map((id, i) => ({ id, type: "fill", source: "base", filter: ["==", ["get", "kind"], id], paint: { "fill-color": i ? "#93cdf5" : "#d3e8d8" } })),
+    ...Object.entries({ campus: "#dcefe3", parking: "#cbd9df", building: "#c8d4e0" }).map(([id, color]) => ({ id, type: "fill", source: "base", filter: ["==", ["get", "kind"], id], minzoom: id === "building" ? 14 : 10, paint: { "fill-color": color } })),
+    vector("path", "#fff", 1.55),
+    vector("drain", "#91caf5", 3),
+    vector("river", "#68b7ed", 15),
+    vector("minor", "#ffffff", 2.1),
+    vector("rail", "#bcc5cf", 1.4),
+    vector("mid-edge", "#cdd6dc", 5.4, "medium"),
+    vector("major-edge", "#b9cad6", 7, "major"),
+    vector("medium", "#fff", 4.2),
+    vector("major", "#fffdf8", 5.4),
   ];
   layers.find((l) => l.id === "rail").paint["line-dasharray"] = [4, 2];
-  const fills = Object.entries({ campus: "#d8ece0", parking: "#cbd9df", building: "#c0cedc" }).map(
-    ([id, color]) => ({
-      id,
-      type: "fill",
-      source: "base",
-      filter: ["==", ["get", "kind"], id],
-      minzoom: id === "building" ? 14 : 10,
-      paint: { "fill-color": color, "fill-outline-color": id === "campus" ? "#71aa8d" : "#a1b4c7" },
-    }),
-  );
-  layers.splice(3, 0, ...fills, vector("path", "#fff", 1.55));
-  const startZoom = () => Math.min(16.95, Math.max(15.6, Math.log2((box.clientHeight * 342) / (512 * 0.006))));
-  let GL;
+  const cityZoom = () => Math.max(10.6, Math.min(12.9, Math.log2((Math.min(box.clientWidth, box.clientHeight * 1.35) * 360) / (512 * 0.145))));
+
   try {
     GL = await import("/vendor/maplibre/maplibre-gl.mjs");
     if (!document.createElement("canvas").getContext("webgl2")) throw Error("Use flat map");
     map = new GL.Map({
-      container: box,
-      center: xy(home),
-      zoom: startZoom(),
-      minZoom: 3,
-      maxZoom: 19,
-      dragRotate: false,
-      pitchWithRotate: false,
-      touchPitch: false,
-      attributionControl: false,
-      style: { version: 8, sources: { base: { type: "geojson", data: base, tolerance: 0.1 } }, layers },
+      container: box, center: xy(city.center), zoom: cityZoom(), minZoom: 3, maxZoom: 19,
+      dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false,
+      style: { version: 8, glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", sources: { base: { type: "geojson", data: base, tolerance: 0.1 } }, layers },
     });
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     await new Promise((resolve) => map.once("load", resolve));
     map.on("click", (e) => pick(e.lngLat));
-    map.on("zoomend", visibility);
     map.on("move", redraw);
-    map.on("movestart", (event) => {
-      if (event.originalEvent) collapse();
-    });
+    map.on("zoom", sizes);
+    map.on("movestart", (e) => e.originalEvent && collapse());
     map.on("moveend", moved);
-    map.addSource("legs", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    for (const track of [true, false])
-      map.addLayer({
-        id: track ? "track" : "direction",
-        type: "line",
-        source: "legs",
-        filter: ["==", ["get", "track"], track],
-        paint: {
-          "line-width": track ? 4 : 3,
-          "line-color": track ? "#007d83" : "#1056b9",
-          ...(!track ? { "line-dasharray": [2, 2] } : {}),
-        },
-      });
-  } catch {
+    map.addSource("past", { type: "geojson", data: collection([]) });
+    map.addLayer({ id: "past", type: "fill", source: "past", paint: { "fill-color": "#2478c7", "fill-opacity": 0.2 } });
+    map.addLayer({ id: "past-edge", type: "line", source: "past", paint: { "line-color": "#1b64ab", "line-width": 2, "line-dasharray": [2.5, 2] } });
+    map.addSource("legs", { type: "geojson", data: collection([]) });
+    for (const [id, filter, color, width, dash] of [
+      ["track", "track", "#007d83", 4],
+      ["way-edge", "way", "#ffffff", 8],
+      ["way", "way", "#1056b9", 4.5],
+      ["direction", "plan", "#1056b9", 3, [2, 2]],
+    ])
+      map.addLayer({ id, type: "line", source: "legs", filter: ["==", ["get", "kind"], filter], layout: { "line-cap": dash ? "butt" : "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width, ...(dash ? { "line-dasharray": dash } : {}) } });
+    void goOnline();
+  } catch (error) {
+    console.warn("Using the simple map:", error.message);
     map?.remove();
     box.replaceChildren();
-    map = flatMap(box, base, home, startZoom(), pick, () => {
-      visibility();
+    map = flatMap(box, base, city.center, cityZoom(), pick, () => {
       redraw();
       moved();
+      sizes();
     });
     GL = null;
   }
   box.append(heat);
   moved();
+  sizes();
   new ResizeObserver(() => {
     if (GL) map.resize();
     redraw();
   }).observe(box);
+
+  async function goOnline() {
+    try {
+      const info = await (await fetch(ONLINE, { signal: AbortSignal.timeout(6000) })).json();
+      for (const id of ["river", "drain", "rail"]) map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], 13.5, 1, 14.5, 0]);
+      map.addSource("world", { type: "vector", tiles: info.tiles, maxzoom: info.maxzoom });
+      for (const l of onlineLayers()) map.addLayer(l, "past");
+      for (const l of onlineText()) map.addLayer(l);
+      // Where an online tile is missing, the bundled streets underneath still show.
+      map.on("error", (e) => {
+        if (e.sourceId !== "world") console.error(e.error?.message);
+      });
+    } catch {
+      // Offline. The bundled city map is already on screen.
+    }
+  }
   function pick(p) {
     collapse();
     if (selecting) on.pick({ lat: p.lat, lng: p.lng });
   }
-  function visibility() {
-    for (const { el, min } of pins)
-      el.hidden = map.getZoom() < min || map.getZoom() > Number(el.dataset.maxZoom || 22);
+  function sizes() {
+    const z = map.getZoom();
+    box.dataset.near = z >= 15.2 ? "close" : z >= 13.2 ? "mid" : "far";
   }
-  function marker(p, el, min = 0, role = "", from = null) {
-    el.classList.add("marker");
-    if (role) el.classList.add(role);
-    el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      pick(p);
-    });
-    if (GL) {
-      const m = new GL.Marker({ element: el }).setLngLat(xy(p)).addTo(map);
-      let frame;
-      if (from && !reduced.matches) {
-        const start = performance.now();
-        const move = (now) => {
-          const t = Math.min(1, Math.max(0, (now - start) / 625));
-          m.setLngLat([from.lng + (p.lng - from.lng) * t, from.lat + (p.lat - from.lat) * t]);
-          if (t < 1) frame = requestAnimationFrame(move);
-        };
-        move(start);
-      }
-      pins.push({
-        el,
-        min,
-        remove: () => {
-          cancelAnimationFrame(frame);
-          m.remove();
-        },
-      });
-    } else pins.push({ el, min, remove: map.pin(p, el) });
-  }
-  function focus(p, zoom) {
+  function focus(p, zoom = 15.4) {
     if (!p) return;
     collapse();
-    zoom ??= atCampus(p) ? Math.max(16, startZoom()) : 15;
-    map.easeTo({ center: xy(p), zoom, duration: reduced.matches ? 0 : 450 });
+    map.easeTo({ center: xy(p), zoom, duration: reduced.matches ? 0 : 900 });
     if (!GL) moved();
   }
   function fit(list = items) {
-    if (!list.length) return focus(home, startZoom());
+    if (!list.length) return focus(city.center, cityZoom());
     const lng = list.map((p) => p.lng),
-      lat = list.map((p) => p.lat);
-    const a = Math.min(...lng),
-      b = Math.max(...lng),
-      d = Math.min(...lat),
-      e = Math.max(...lat);
+      lat = list.map((p) => p.lat),
+      [a, b, d, e] = [Math.min(...lng), Math.max(...lng), Math.min(...lat), Math.max(...lat)];
     const z = Math.min(
-      15,
-      Math.log2((Math.max(64, box.clientWidth - 190) * 360) / (512 * (b - a || 0.0001))),
-      Math.log2((Math.max(64, box.clientHeight - 190) * 340) / (512 * (e - d || 0.0001))),
+      15.4,
+      Math.log2((Math.max(64, box.clientWidth - 150) * 360) / (512 * (b - a || 0.0001))),
+      Math.log2((Math.max(64, box.clientHeight - 170) * 340) / (512 * (e - d || 0.0001))),
     );
     focus({ lng: (a + b) / 2, lat: (d + e) / 2 }, Math.max(3, z));
   }
-  function update(data, point, selected) {
-    pins.forEach((p) => p.remove());
-    pins = [];
-    items = [];
-    const paths = [];
-    const college = h("div", { class: "district campusname", "data-max-zoom": "15.74" }, "Sreenidhi Institute");
-    if (!point || !atCampus(point)) marker(home, college, 12.3);
-    for (const [name, lat, lng, min] of campusLabels)
-      marker(
-        { lat, lng },
-        h("div", { class: "blocklabel" + (name === "Outer Ring Road" ? " roadname" : "") }, name),
-        min,
-      );
-    for (const [name, lat, lng] of towns) marker({ lat, lng }, h("div", { class: "district" }, name), 11.3);
-    for (const [name, lat, lng] of districts) marker({ lat, lng }, h("div", { class: "district" }, name), 12.4);
-    for (const [name, lat, lng] of points) marker({ lat, lng }, art("station", name), 13.15);
-    marker({ lat: 17.3857, lng: 78.5057 }, h("div", { class: "riverlabel" }, "Musi River"), 12.5);
-    for (const l of data.landmarks || []) {
-      marker(l.point, art(l.kind, l.name));
-      items.push(l.point);
+
+  // Markers stay put between updates. Only what changed is rebuilt, so nothing flickers.
+  const marks = new Map();
+  let seen;
+  function mark(key, signature, p, build, cls = "") {
+    seen.add(key);
+    let m = marks.get(key);
+    if (m && m.signature !== signature) {
+      m.remove();
+      m = null;
     }
-    const cases = (data.cases || []).filter((c) => !c.closed);
-    const nextStops = new Set((data.units || []).map((u) => u.stops[0]?.caseId));
+    if (!m) {
+      const el = build();
+      el.classList.add("marker", ...cls.split(" ").filter(Boolean));
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        pick(p);
+      });
+      if (GL) {
+        const pin = new GL.Marker({ element: el }).setLngLat(xy(p)).addTo(map);
+        m = { el, at: p, signature, move: (q) => pin.setLngLat(xy(q)), remove: () => pin.remove() };
+      } else {
+        const remove = map.pin(p, el);
+        m = { el, at: p, signature, move: (q) => map.movePin(q, el), remove };
+      }
+      marks.set(key, m);
+    } else if (!m.glide && (m.at.lat !== p.lat || m.at.lng !== p.lng)) {
+      m.at = p;
+      m.move(p);
+    }
+    return m;
+  }
+
+  function heading(a, b) {
+    return (Math.atan2((b.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180), b.lat - a.lat) * 180) / Math.PI;
+  }
+  function face(m, angle) {
+    const turn = Math.round(angle / 15) * 15;
+    if (m.turn === turn) return;
+    m.turn = turn;
+    m.el.querySelector("canvas")?.replaceWith(vessel(turn, 81));
+  }
+  /** Follows the streets the crew was last seen heading down, then arrives at its new fix. */
+  function glide(m, to, way) {
+    const from = m.at;
+    if (reduced.matches || metres(from, to) < 3 || metres(from, to) > 1500) {
+      m.glide = null;
+      m.at = to;
+      m.move(to);
+      return;
+    }
+    const path = [from];
+    let best = -1;
+    (m.way ?? []).forEach((p, i) => {
+      if (metres(p, to) < 60 && best < 0) best = i;
+    });
+    if (best > 0) path.push(...m.way.slice(0, best));
+    path.push(to);
+    let total = 0;
+    const lengths = path.slice(1).map((p, i) => (total += metres(path[i], p)));
+    m.glide = { path, lengths, total, start: performance.now() };
+    if (!frame) frame = requestAnimationFrame(sail);
+  }
+  function sail(now) {
+    frame = 0;
+    for (const m of marks.values()) {
+      const g = m.glide;
+      if (!g) continue;
+      const t = Math.min(1, (now - g.start) / (POLL + 250)),
+        far = t * g.total,
+        i = Math.max(0, g.lengths.findIndex((l) => l >= far));
+      const a = g.path[i],
+        b = g.path[i + 1],
+        before = i ? g.lengths[i - 1] : 0,
+        k = Math.min(1, (far - before) / (g.lengths[i] - before || 1));
+      m.at = { lat: a.lat + (b.lat - a.lat) * k, lng: a.lng + (b.lng - a.lng) * k };
+      m.move(m.at);
+      if (metres(a, b) > 4) face(m, heading(a, b));
+      if (t >= 1) m.glide = null;
+      else if (!frame) frame = requestAnimationFrame(sail);
+    }
+  }
+
+  function update(data, point, selected, info) {
+    seen = new Set();
+    items = [];
+    const legs = [];
+    for (const [name, lat, lng] of campusLabels) mark("campus:" + name, name, { lat, lng }, () => h("div", { class: "blocklabel" }, name), "only-close");
+    const places = data.landmarks?.length ? data.landmarks : (info?.relief ?? []).map((r) => ({ ...r, kind: "relief" }));
+    for (const l of places) {
+      const full = l.capacity ? Math.min(1, (l.sheltered ?? 0) / l.capacity) : 0;
+      mark("place:" + l.id, JSON.stringify([l.name, l.kind, l.sheltered, l.capacity, selected === l.id]), l.point, () =>
+        h("button", { type: "button", class: "land land-" + l.kind + (selected === l.id ? " chosen" : ""), title: l.name, "aria-label": l.name, onclick: () => !selecting && on.select("place", l.id) },
+          h("i", { style: { "--full": full } }, icon(l.kind === "office" ? "shield" : l.kind === "relief" ? "house" : "pin", l.kind === "relief" ? 18 : 15)),
+          h("span", {}, l.name, l.kind === "relief" && l.capacity ? h("small", {}, (l.sheltered ?? 0) + "/" + l.capacity) : null)), "spot");
+      if (l.kind === "relief" && data.units) items.push(l.point);
+    }
+    const cases = (data.cases || []).filter((c) => !c.closed),
+      brief = data.brief?.cases ?? {};
     for (const c of cases) {
-      items.push(c.point);
-      const boarded = c.people > 0 && c.picked === c.people;
-      const el = h(
-        "button",
-        {
-          type: "button",
-          class: "casepin " + (boarded ? "covered" : c.priority) + (c.id === selected ? " chosen" : ""),
-          title: c.place,
-          "aria-label": c.place + " · " + (boarded ? "Picked up" : c.priority),
-          onclick: () => {
-            if (!selecting) on.select("case", c.id);
-          },
-        },
-        h("span", {}, boarded ? icon("check", 19) : c.people ? String(c.people - c.picked) : icon("water", 18)),
-        (nextStops.has(c.id) || c.id === selected) && h("b", {}, c.place),
-      );
-      marker(c.point, el, 0, "reportmarker");
+      const r = brief[c.id] ?? {},
+        level = r.tier === "weak" ? "unsure" : c.people > 0 && c.picked === c.people ? "covered" : !c.people ? "notice" : (r.band ?? c.priority),
+        left = c.people - c.picked;
+      if (!r.same) items.push(c.point);
+      mark("case:" + c.id, JSON.stringify([level, left, c.id === selected, !!r.same, c.assigned > 0, c.place]), c.point, () =>
+        h("button", { type: "button", class: "casepin level-" + level + (c.id === selected ? " chosen" : "") + (r.same ? " repeat" : "") + (c.assigned > 0 ? " coming" : ""), title: c.place, "aria-label": c.place + ", " + (level === "unsure" ? "not verified" : level), onclick: () => !selecting && on.select("case", c.id) },
+          h("span", {}, level === "covered" ? icon("check", 18) : level === "unsure" ? "?" : c.people ? String(left) : icon("water", 17)),
+          c.id === selected && h("b", {}, c.place)), "reportmarker");
     }
     for (const u of data.units || []) {
       items.push(u.point);
-      const route = [u.point];
+      const load = u.aboard.reduce((n, p) => n + p.seats, 0),
+        key = "unit:" + u.id,
+        was = marks.get(key),
+        stops = u.stops.map((s) => cases.find((c) => c.id === s.caseId)?.point).filter(Boolean);
+      const m = mark(key, JSON.stringify([u.name, load, u.capacity, u.id === selected, u.paused, u.kind]), was?.at ?? u.point, () =>
+        h("button", { type: "button", class: "unitpin" + (u.id === selected ? " chosen" : "") + (u.paused ? " muted" : ""), title: u.name, onclick: () => !selecting && on.select("unit", u.id) },
+          u.kind === "boat" ? vessel(was?.turn ?? 60, 81) : h("i", {}, icon("team", 20)),
+          h("span", {}, h("b", {}, u.name), load + "/" + u.capacity)), "crewmarker");
+      if (was && was !== m) Object.assign(m, { at: was.at, way: was.way, turn: was.turn, glide: was.glide });
+      glide(m, u.point, u.way);
+      m.way = u.way?.length ? u.way : null;
+      if (!m.glide && stops[0]) face(m, heading(u.point, u.way?.[1] ?? stops[0]));
+      if (u.way?.length > 1) legs.push({ kind: "way", points: [u.point, ...u.way] });
+      const plan = [u.point];
       for (const s of u.stops) {
-        for (const [index, p] of (s.via || []).entries()) {
-          route.push(p);
-          items.push(p);
-          marker(p, h("div", { class: "waypoint" }, String(index + 1)));
-        }
+        (s.via || []).forEach((p, i) => {
+          plan.push(p);
+          mark("via:" + u.id + s.caseId + i, String(i), p, () => h("div", { class: "waypoint" }, String(i + 1)));
+        });
         const c = cases.find((c) => c.id === s.caseId);
-        if (c) route.push(c.point);
+        if (c) plan.push(c.point);
       }
-      if (route.length > 1) paths.push({ points: route, track: false });
-      if (u.trail.length > 1) paths.push({ points: u.trail, track: true });
-      const dest = route[1],
-        a = dest
-          ? (Math.atan2(
-              (dest.lng - u.point.lng) * Math.cos((u.point.lat * Math.PI) / 180),
-              dest.lat - u.point.lat,
-            ) *
-              180) /
-            Math.PI
-          : 52;
-      const load = u.aboard.reduce((n, p) => n + p.seats, 0);
-      const last = previous.get(u.id);
-      const animate =
-        u.source === "gps" &&
-        last?.source === "gps" &&
-        u.measured > last.measured &&
-        u.measured - last.measured < 120000;
-      marker(
-        u.point,
-        h(
-          "button",
-          {
-            type: "button",
-            class: "unitpin" + (u.id === selected ? " chosen" : "") + (u.paused ? " muted" : ""),
-            title: u.name,
-            onclick: () => {
-              if (!selecting) on.select("unit", u.id);
-            },
-          },
-          u.kind === "boat" ? vessel(a, 81) : h("i", {}, icon("team", 25)),
-          h("span", {}, u.name + "  " + load + "/" + u.capacity),
-        ),
-        0,
-        "crewmarker",
-        animate ? last.point : null,
-      );
+      const shelter = u.aboard.length || u.stops.length ? places.find((l) => l.id === u.reliefId) : null;
+      if (shelter) plan.push(shelter.point);
+      const rest = u.way?.length > 1 ? plan.slice(1) : plan;
+      if (rest.length > 1) legs.push({ kind: "plan", points: rest });
+      if (u.trail?.length > 1) legs.push({ kind: "track", points: u.trail });
     }
-    previous = new Map((data.units || []).map((u) => [u.id, u]));
     if (point) {
       items.push(point);
-      marker(
-        point,
-        h("div", { class: "you", title: point.accuracy ? "Your position" : "Selected location" }, h("b")),
-        0,
-        "myspot",
-      );
+      mark("you", String(!!point.accuracy), point, () => h("div", { class: "you", title: point.accuracy ? "Your position" : "Selected location" }, h("b")), "myspot");
     }
-    if (GL)
-      map.getSource("legs").setData({
-        type: "FeatureCollection",
-        features: paths.map(({ points, track }) => ({
-          type: "Feature",
-          properties: { track },
-          geometry: { type: "LineString", coordinates: points.map(xy) },
-        })),
-      });
-    else map.routes(paths);
-    visibility();
+    for (const f of info?.showFloods ? info.floods : [])
+      mark("past:" + f.id, f.id + selected, f, () => h("button", { type: "button", class: "pastpin" + (selected === f.id ? " chosen" : ""), title: f.name, "aria-label": "Flood of " + f.date.slice(0, 4) + " at " + f.name, onclick: () => !selecting && on.select("flood", f.id) }, f.date.slice(0, 4)), "past");
+    for (const [key, m] of marks)
+      if (!seen.has(key)) {
+        m.remove();
+        marks.delete(key);
+      }
+    if (GL) {
+      map.getSource("legs").setData(collection(legs.map(({ points, kind }) => ({ type: "Feature", properties: { kind }, geometry: { type: "LineString", coordinates: points.map(xy) } }))));
+      map.getSource("past").setData(collection((info?.showFloods ? info.floods : []).map((f) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [circle(f, f.radius)] } }))));
+    } else map.routes(legs.map((l) => ({ ...l, track: l.kind === "track" })));
   }
   return {
     update,
     focus,
     fit,
+    setCity(next) {
+      city = next;
+      moved();
+    },
+    home: (quick = false) => (quick && GL ? map.jumpTo({ center: xy(city.center), zoom: cityZoom() }) : focus(city.center, cityZoom())),
+    river: () => focus(river, Math.min(14, Math.max(12.8, Math.log2((box.clientWidth * 360) / (512 * 0.047))))),
     zoom: (d) => {
       collapse();
-      map.easeTo({ zoom: map.getZoom() + d, duration: reduced.matches ? 0 : 180 });
+      map.easeTo({ zoom: map.getZoom() + d, duration: reduced.matches ? 0 : 200 });
     },
     select: (v) => {
       selecting = v;
@@ -398,16 +430,10 @@ export async function createMap(box, on) {
       const { lat, lng } = map.getCenter();
       return { lat, lng };
     },
-    heat(cells, mode) {
-      heatCells = cells;
-      heatMode = mode;
+    heat(next, value) {
+      cells = next;
+      heatMode = value;
       redraw();
-    },
-    region(area) {
-      if (area === "campus") focus(home, startZoom());
-      if (area === "river")
-        focus(river, Math.min(14, Math.max(12.75, Math.log2((box.clientWidth * 360) / (512 * 0.047)))));
-      if (area === "city") fit([home, river]);
     },
   };
 }
@@ -548,6 +574,10 @@ function flatMap(box, geo, origin, zoom, pick, changed) {
         markers.delete(el);
         el.remove();
       };
+    },
+    movePin(p, el) {
+      markers.set(el, p);
+      place(p, el);
     },
     routes(list) {
       paths = list;

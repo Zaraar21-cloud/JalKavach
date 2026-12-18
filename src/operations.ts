@@ -351,6 +351,11 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         const gone = new Set(d.cases.filter((c) => c.demo).map((c) => c.id));
         check(!d.units.some((u) => !u.demo && [...u.stops, ...u.aboard].some((s) => gone.has(s.caseId))), "A real crew is on a demo case. Finish it first.");
         d.cases = d.cases.filter((c) => !c.demo);
+        // A real person on a demo boat goes back to the queue.
+        for (const ride of d.units.filter((u) => u.demo).flatMap((u) => u.aboard)) {
+          const c = d.cases.find((c) => c.id === ride.caseId);
+          if (c) c.picked -= ride.seats;
+        }
         d.units = d.units.filter((u) => !u.demo);
         d.landmarks = d.landmarks.filter((l) => !l.demo);
         for (const l of d.landmarks) if (l.city === home.id) delete l.sheltered;
@@ -464,11 +469,13 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.json({ ok: true });
   });
 
-  api.get("/flood-map", (_req, res) => res.json({ ...reportMap(state.cases), ...(demoOn(home.id) ? { demo: true } : {}) }));
+  // Forwarded rumours stay on the desk for checking. They never colour the public map.
+  const rumour = (c: Case) => !c.reviewed && !!desk.brief(c.city)?.cases[c.id]?.forwarded;
+  api.get("/flood-map", (_req, res) => res.json({ ...reportMap(state.cases.filter((c) => !rumour(c))), ...(demoOn(home.id) ? { demo: true } : {}) }));
   api.post("/nearby", (req, res) => {
     const p = point.parse(req.body);
     const now = Date.now();
-    const close = state.cases.filter((c) => recent(c, now) && haversineKm(c.point, p) <= 1);
+    const close = state.cases.filter((c) => !rumour(c) && recent(c, now) && haversineKm(c.point, p) <= 1);
     res.json({ count: close.length, ...(close.some((c) => c.demo) ? { demo: true } : {}) });
   });
   api.get("/mine", (_req, res) => {
@@ -480,7 +487,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const { owner, ...own } = c;
           const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
           const to = state.landmarks.find((l) => l.id === unit?.reliefId);
-          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
+          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, ...(unit.demo ? { crewDemo: true } : {}), crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
         })
         .reverse(),
     );
