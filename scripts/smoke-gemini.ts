@@ -1,10 +1,7 @@
-// Live checks against the real Gemini API (need GEMINI_API_KEY in .env):
-//   npm run smoke                  one extraction and one embedding call
-//   npm run smoke -- understand    the whole scripted night through Read and Locate
+// Live check against the real Gemini API: npm run smoke (needs GEMINI_API_KEY in .env)
 import { z } from "zod";
 import { createLiveGateway } from "../src/ai/gateway.ts";
 import { loadData } from "../src/data.ts";
-import { understandBatch } from "../src/pipeline/understand.ts";
 import { understandBatch } from "../src/pipeline/understand.ts";
 
 const ai = createLiveGateway();
@@ -47,28 +44,7 @@ async function understand(): Promise<void> {
   if (unexpected.length) throw new Error("Review extraction or location for " + unexpected.join(", "));
 }
 
-/** The place each scripted report should get. r004 and r024 name none and must stay unplaced. */
-const INTENDED: Record<string, string | null> = {
-  r001: "moosarambagh-lane4", r002: "moosarambagh-lane4", r003: "amberpet", r004: null, r005: "shanti-home",
-  r006: "shanti-home", r007: "malakpet-depot", r008: "moosarambagh-lane4", r009: "moosarambagh-lane4",
-  r010: "moosarambagh-lane4", r011: "malakpet-depot", r012: "amberpet", r013: "amberpet", r014: "amberpet",
-  r015: "amberpet", r016: "sai-residency", r017: "sai-residency", r018: "moosarambagh-lane5", r019: "chaderghat-huts",
-  r020: "chaderghat-huts", r021: "amberpet-school", r022: "amberpet-school", r023: "chaderghat-huts", r024: null,
-};
-
-async function understand(): Promise<void> {
-  const { scenario, gazetteer } = loadData();
-  const parsed = await understandBatch(scenario, { gazetteer, senderLastPlace: new Map() }, ai, null);
-  console.table(parsed.map((p) => ({ id: p.report_id, status: p.status, place: p.place_id, confidence: p.location_confidence,
-    need: p.need_type, people: p.people_count, water: p.water_level, scope: p.all_clear_scope, seen: p.observed_at,
-    flags: p.location_flags.join(" "), words: p.location_text })));
-  const wrong = parsed.filter((p) => p.status === "failed" || p.place_id !== INTENDED[p.report_id]);
-  if (wrong.length) throw new Error("unexpected place or failed: " + wrong.map((p) =>
-    `${p.report_id} (${p.status}) got ${p.place_id}, wanted ${INTENDED[p.report_id]}`).join("; "));
-}
-
 try {
-  const modes: Record<string, () => Promise<void>> = { basic, understand };
   const mode = process.argv[2] ?? "basic";
   if (mode === "basic") await basic();
   else if (mode === "understand") await understand();
