@@ -1,12 +1,12 @@
-# NeeruSignal | Team kickoff
+# JalKavach | Team kickoff
 
-**First target by 11:00** • Type a report, see Gemini's extraction, open the scored incident on the map. Everything below serves that demo. Use the [design](docs/superpowers/specs/2026-12-18-flooddesk-v2-design.md) and [13 tasks](docs/superpowers/plans/2026-12-18-flooddesk-v2.md) for detailed requirements.
+**First target by 11:00** • Type a report, see Gemini's extraction, open the scored incident on the map. Everything below serves that demo. Use the [design](docs/superpowers/specs/2026-12-18-jalkavach-v2-design.md) and [13 tasks](docs/superpowers/plans/2026-12-18-jalkavach-v2.md) for detailed requirements.
 
 ## One-time setup
 
-1. Accept the [repository invitation](https://github.com/Zaraar21-cloud/NeeruSignal/invitations) with your own account. Zaraar is @Zaraar21-cloud, Teja is @charan27teja and Sriram is @PeliyaSriram. Install Git and Node 24+. Use your own GitHub MCP connection or GitHub CLI (`gh auth login`). Never share tokens.
-2. Clone once with `git clone https://github.com/Zaraar21-cloud/NeeruSignal.git` and open NeeruSignal as the workspace root. Run `git switch teja/intelligence`, `git switch sriram/console` or `git switch zaraar/core` as appropriate. Use one coding agent per person. A second assistant can review read-only.
-3. Run `node team/tasks.mjs Teja` with your name. GitHub task numbers are offset by one because [#1](https://github.com/Zaraar21-cloud/NeeruSignal/issues/1) is the handoff thread. T1 is #2, T2 is #3 and T6 is #7. Check [all issues](https://github.com/Zaraar21-cloud/NeeruSignal/issues) for current state. Task titles use T numbers. T13 is parked.
+1. Accept the [repository invitation](https://github.com/Zaraar21-cloud/JalKavach/invitations) with your own account. Zaraar is @Zaraar21-cloud, Teja is @charan27teja and Sriram is @PeliyaSriram. Install Git and Node 24+. Use your own GitHub MCP connection or GitHub CLI (`gh auth login`). Never share tokens.
+2. Clone once with `git clone https://github.com/Zaraar21-cloud/JalKavach.git` and open JalKavach as the workspace root. Run `git switch teja/intelligence`, `git switch sriram/console` or `git switch zaraar/core` as appropriate. Use one coding agent per person. A second assistant can review read-only.
+3. Run `node team/tasks.mjs Teja` with your name. GitHub task numbers are offset by one because [#1](https://github.com/Zaraar21-cloud/JalKavach/issues/1) is the handoff thread. T1 is #2, T2 is #3 and T6 is #7. Check [all issues](https://github.com/Zaraar21-cloud/JalKavach/issues) for current state. Task titles use T numbers. T13 is parked.
 4. Subscribe to #1. Post your own START comment there after accepting. A GitHub Action adds each teammate to their tasks on START or ACK. Verify the assignment and report a failed check-in to Zaraar.
 
 ## Communication loop

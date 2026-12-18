@@ -1,4 +1,4 @@
-name: Assign NeeruSignal tasks on check-in
+name: Assign JalKavach tasks on check-in
 on:
   issue_comment:
     types: [created]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   assign:
     if: >-
-      github.repository == 'Zaraar21-cloud/NeeruSignal' &&
+      github.repository == 'Zaraar21-cloud/JalKavach' &&
       github.event.issue.number == 1 &&
       (github.actor == 'charan27teja' || github.actor == 'PeliyaSriram') &&
       (startsWith(github.event.comment.body, 'START |') || startsWith(github.event.comment.body, 'ACK |'))

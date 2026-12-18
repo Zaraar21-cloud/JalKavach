@@ -1,4 +1,4 @@
-# NeeruSignal v2: design for the merged framework
+# JalKavach v2: design for the merged framework
 
 **Statement 4.3, Flood Night: Who Gets Help First?** Domain 4, AI for Smart Cities and Urban Development. Epoch Zero, MIC Club SNIST, 19 December 2026.
 
@@ -23,12 +23,12 @@ The framework is sound. These are the places where it was wrong, silent or risky
 
 ## 2. The idea in brief
 
-One duty officer has three boats, two teams and a stream of conflicting reports. NeeruSignal is a single console with two queues:
+One duty officer has three boats, two teams and a stream of conflicting reports. JalKavach is a single console with two queues:
 
 1. **Respond:** which resource to send where, with the area it leaves waiting.
 2. **Verify:** the question most likely to change an assignment, drafted in the reporter's language.
 
-When evidence changes, NeeruSignal **reassesses**: it shows the old and new reasons side by side and keeps every approved assignment locked. Gemini interprets the evidence. The officer authorises every action. Everything is simulated.
+When evidence changes, JalKavach **reassesses**: it shows the old and new reasons side by side and keeps every approved assignment locked. Gemini interprets the evidence. The officer authorises every action. Everything is simulated.
 
 ## 3. Architecture
 
@@ -227,7 +227,7 @@ The framework's worked example (p. 7) holds: with two boats committed, Lane 4 (1
 
 ### 7.3 Reassessment
 
-After every step or officer action that changes the pending plan, NeeruSignal stores a plan change: the cause, and the proposals before and after with their reasons. The console shows the last five side by side.
+After every step or officer action that changes the pending plan, JalKavach stores a plan change: the cause, and the proposals before and after with their reasons. The console shows the last five side by side.
 
 ### 7.4 Sessions
 
@@ -361,7 +361,7 @@ With two people: one owns Gemini and evidence (Tasks 2, 3, 4, 5, 10), the other 
 - [ ] Demo video, 2 to 3 minutes, YouTube unlisted or Drive with open access
 - [ ] Google Form and MLH portal, both, by 13:40
 
-**Draft, theme and approach:** "Domain 4, statement 4.3, Flood Night. NeeruSignal is a console for one flood duty officer with three boats, two teams and conflicting reports. It shows which neighbourhood needs help first and which question could change that decision. Gemini interprets the evidence. The officer authorises every action."
+**Draft, theme and approach:** "Domain 4, statement 4.3, Flood Night. JalKavach is a console for one flood duty officer with three boats, two teams and conflicting reports. It shows which neighbourhood needs help first and which question could change that decision. Gemini interprets the evidence. The officer authorises every action."
 
 **Draft, solution description:** "Gemini reads each report (Telugu, Hindi, English or mixed) into structured claims and picks a place only from a known list. Gemini embeddings match reports across languages, and Gemini classifies each match as a copy, an independent observation, an update or a contradiction, so forwarded rumours do not count as extra witnesses. Each report gets a transparent 100-point evidence score. A planner in code gives every supported incident a first resource, reaches unserved zones first within an urgency band, and lists who is left waiting. It also runs the plan under both answers to an open question and surfaces the question that would change an assignment, which Gemini drafts in the reporter's language. Every approval is checked against the incident's current revision and logged. Stack: Node.js, TypeScript, Express, @google/genai, Zod, Leaflet."
 

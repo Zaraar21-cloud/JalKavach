@@ -1,4 +1,4 @@
-# NeeruSignal team updates
+# JalKavach team updates
 
 Keep this issue open through submission. Each teammate adds a comment when a dependency is ready, a decision changes, or they are blocked. Mention the actual GitHub handle of anyone who needs to act. Reply ACK with the agreed change or a concrete objection. For an urgent blocker, call the teammate too.
 
