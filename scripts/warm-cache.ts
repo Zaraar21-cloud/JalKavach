@@ -1,17 +1,31 @@
-// Plays the scripted night twice with live Gemini and saves every answer for the demo: npm run warm-cache
+// Plays the scripted night with live Gemini and saves every answer for the demo: npm run warm-cache
+// It follows the two routes below, each with both sample replies.
 import { copyFileSync, existsSync, renameSync } from "node:fs";
 import { ItemCache } from "../src/ai/cache.ts";
 import { createLiveGateway, type AiGateway } from "../src/ai/gateway.ts";
 import { CONFIG } from "../src/config.ts";
 import { loadData } from "../src/data.ts";
-import type { LoadedData, PublicState, Result } from "../src/types.ts";
+import type { LoadedData, Proposal, PublicState, Result } from "../src/types.ts";
 
 const LANE = "moosarambagh-lane4";
 type Simulation = { startScenario(): void; step(): Promise<void>; state(): PublicState;
   approve(id: string): Result; reply(questionId: string, text: string): unknown };
 
-/** One night: approve every response as it appears and answer the Lane 4 question with `reply`. */
-async function playNight(sim: Simulation, reply: string, ai: AiGateway, save: () => void): Promise<void> {
+type Route = (p: Proposal, state: PublicState, replied: boolean) => boolean;
+
+/** The route the presenter follows: one boat per place, and Boat 3 waits for the Lane 4 answer. */
+const demo: Route = (p, state, replied) => {
+  if (p.kind === "close") return true;
+  const boat = (id: string | null) => state.resources.find(r => r.id === id)?.kind === "boat";
+  const served = state.resources.some(r => r.kind === "boat" && r.incident_id === p.incident_id);
+  const lastBoat = state.resources.filter(r => r.kind === "boat" && r.status === "available").length === 1 && state.now >= 28;
+  return !(boat(p.resource_id) && (served || (lastBoat && !replied)));
+};
+/** Approve every response as it appears, as npm run eval does. */
+const everything: Route = p => p.kind === "respond";
+
+/** One night on a route, answering the Lane 4 question with `reply`. */
+async function playNight(sim: Simulation, route: Route, reply: string, ai: AiGateway, save: () => void): Promise<void> {
   const failures = ai.stats().failures;
   let replied = false;
   sim.startScenario();
@@ -23,7 +37,7 @@ async function playNight(sim: Simulation, reply: string, ai: AiGateway, save: ()
       throw Error("Warm-up incomplete at minute " + state.now + ". Answers so far are kept, so run it again to resume.");
     const seen = new Set<string>();
     for (;;) {
-      const next = state.plan.proposals.find(p => p.kind === "respond");
+      const next = state.plan.proposals.find(p => p.kind !== "verify" && route(p, state, replied));
       if (!next) break;
       if (seen.has(next.id) || !sim.approve(next.id).ok) throw Error("Could not approve " + next.id);
       seen.add(next.id);
@@ -44,7 +58,7 @@ async function playNight(sim: Simulation, reply: string, ai: AiGateway, save: ()
   if (!replied) throw Error("The Lane 4 resolution question never appeared");
 }
 
-/** The finished cache replaces `file` only after both nights succeed. Until then it lives in `file`.partial. */
+/** The finished cache replaces `file` only after every night succeeds. Until then it lives in `file`.partial. */
 export async function warmCache(data: LoadedData, ai: AiGateway, file: string) {
   const replies = data.sampleReplies.find(s => s.place_id === LANE)?.replies ?? [];
   if (replies.length !== 2) throw Error("Expected two sample replies for Lane 4");
@@ -52,7 +66,8 @@ export async function warmCache(data: LoadedData, ai: AiGateway, file: string) {
   const partial = file + ".partial";
   if (!existsSync(partial) && existsSync(file)) copyFileSync(file, partial);
   const cache = new ItemCache(partial, { write: true });
-  for (const reply of replies) await playNight(new Engine({ data: structuredClone(data), ai, cache }), reply, ai, () => cache.flush());
+  for (const route of [demo, everything]) for (const reply of replies)
+    await playNight(new Engine({ data: structuredClone(data), ai, cache }), route, reply, ai, () => cache.flush());
   renameSync(partial, file);
   return { ...ai.stats(), cache_hits: cache.hits };
 }
