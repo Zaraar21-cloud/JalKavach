@@ -56,3 +56,41 @@ test("the API maps officer actions to status codes and exports the audit log", a
   assert.equal(log[0].action, "approved");
   assert.match(log[0].wall_time, /^\d{4}-\d\d-\d\dT/);
 });
+test("invalid or oversized input never costs a report, and the HTTP quota is per visitor", async () => {
+  const url = await listen(createApp(new SessionStore(() => engine())));
+  const client = api(url, "test-visitor");
+  const headers = { "Content-Type": "application/json", "x-session-id": "test-visitor" };
+  const malformed = await fetch(url + "/api/reports", { headers, method: "POST", body: "{" });
+  assert.equal(malformed.status, 400);
+  assert.equal((await client.post("/api/reports", { text: "a".repeat(501) })).status, 400);
+  assert.equal((await client.post("/api/reports", { text: "hello", reply_to: "Q-9" })).status, 400);
+  for (let i = 0; i < CONFIG.MAX_TYPED_PER_SESSION; i++) {
+    assert.equal((await client.post("/api/reports", { text: "info " + i })).status, 200);
+  }
+  assert.equal((await client.post("/api/reports", { text: "extra" })).status, 429);
+  assert.equal((await api(url, "other-visitor").post("/api/reports", { text: "info" })).status, 200);
+});
+test("officer-only placement, rejection and manual assignment routes recheck availability", async () => {
+  const store = new SessionStore(() => engine(undefined, { boats: 1 }));
+  const id = "test-actions";
+  const a = api(await listen(createApp(store)), id);
+  const e = store.get(id);
+  const report = await (await a.post("/api/reports", { text: "rescue 8 chest" })).json();
+  await e.step();
+  const place = "/api/unplaced/" + report.id + "/place";
+  assert.equal((await a.post(place, { place_id: "unknown" })).status, 404);
+  assert.equal((await a.post(place, { place_id: "P1" })).status, 200);
+  assert.equal((await a.post(place, { place_id: "P2" })).status, 409);
+  await e.step();
+  const p = e.state().plan.proposals[0];
+  const reject = "/api/proposals/" + encodeURIComponent(p.id) + "/reject";
+  assert.equal((await a.post(reject, { note: "hazard" })).status, 200);
+  assert.equal(e.state().plan.proposals.length, 0);
+  const manual = { resource_id: p.resource_id, incident_id: p.incident_id, note: "new route" };
+  assert.equal((await a.post("/api/assign", manual)).status, 200);
+  assert.equal((await a.post("/api/assign", manual)).status, 409);
+  assert.deepEqual(
+    e.exportAudit().map((a) => a.action),
+    ["assigned", "rejected", "placed"],
+  );
+});

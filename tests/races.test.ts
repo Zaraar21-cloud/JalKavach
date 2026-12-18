@@ -118,3 +118,42 @@ test("a failed explanation never suppresses a successfully parsed report", async
   assert.equal(e.state().plan.proposals[0].reason_source, "rule");
   assert.equal(e.state().ai.degraded, true);
 });
+test("a rejected verification is suppressed until its incident changes", async () => {
+  const e = await page7();
+  const p = e.state().plan.proposals.find((x) => x.kind === "verify")!;
+  assert.ok(e.reject(p.id, "waiting for updated evidence").ok);
+  await e.step();
+  assert.ok(!e.state().questions.some((q) => q.id === p.question_id));
+  assert.equal(e.approve(p.id).ok, false);
+});
+test("a thrown read outage is labelled without leaving a permanent pending item", async () => {
+  const ai = tagAi();
+  ai.pipeline.understandBatch = async () => {
+    throw Error("offline");
+  };
+  const e = engine(ai);
+  e.inject({ text: "one simulated report" });
+  await e.step();
+  const s = e.state();
+  assert.equal(s.feed[0].raw.text, "one simulated report");
+  assert.equal(s.feed[0].parsed?.status, "failed");
+  assert.equal(s.ai.degraded, true);
+  assert.deepEqual(s.plan.proposals, []);
+});
+test("one matching failure keeps the old plan and marks the new raw report failed", async () => {
+  const ai = tagAi();
+  const e = engine(ai);
+  e.inject({ text: "@P1 rescue 5 waist" });
+  await e.step();
+  const before = e.state();
+  ai.pipeline.linkReports = async () => {
+    throw Error("match offline");
+  };
+  e.inject({ text: "@P3 rescue 8 chest" });
+  await e.step();
+  const s = e.state();
+  assert.deepEqual(s.plan, before.plan);
+  assert.deepEqual(s.incidents, before.incidents);
+  assert.equal(s.feed[0].parsed?.status, "failed");
+  assert.equal(s.ai.degraded, true);
+});

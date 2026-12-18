@@ -13,7 +13,8 @@ export function tagAi(
     async understandBatch(rows, ctx) {
       return rows.map((r) => {
         const tokens = r.text.split(" ");
-        const place_id = r.text.match(/@(P[123L])\b/)?.[1] ?? null;
+        const tag = r.text.match(/@(P[123L])\b/)?.[1];
+        const place_id = ctx.gazetteer.find((p) => p.id === tag)?.id ?? null;
         return parsed({
           report_id: r.id,
           status: ai.fail ? "failed" : "parsed",
@@ -38,6 +39,8 @@ export function tagAi(
         if (!p.place_id || p.need_type === "info")
           return link({ ...base, decision: p.place_id ? "noted" : "unplaced", incident_id: null });
         const match = local.find((x) => x.place_id === p.place_id && !x.closed);
+        if (!match && p.need_type === "all_clear")
+          return link({ ...base, decision: "noted", incident_id: null });
         const review = match && opts.failReconcile && opts.greyKeys?.some((k) => r.text.includes(k));
         if (match && !review) return link({ ...base, incident_id: match.id });
         const id = nextId();

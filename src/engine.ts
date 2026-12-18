@@ -187,9 +187,18 @@ export class Engine {
       const fresh = new Map<string, ReportPair>();
       const read = batch.filter((r) => !s.pairs.has(r.id));
       const ctx = { gazetteer: data.gazetteer, senderLastPlace: s.senders };
-      for (let n = 0; n < read.length; n += CONFIG.UNDERSTAND_BATCH) {
-        const chunk = read.slice(n, n + CONFIG.UNDERSTAND_BATCH);
-        const parsed = await pipeline.understandBatch(chunk, ctx, ai, cache).catch(() => []);
+      // Keep visitor input out of the shared replay cache. Only scripted reports and
+      // the two prepared callback answers may reuse a cached extraction.
+      const scripted = (r: RawReport) =>
+        data.scenario.some((item) => item.id === r.id) ||
+        (!!r.reply_to && data.sampleReplies.some((sample) => sample.replies.includes(r.text)));
+      for (let n = 0; n < read.length; ) {
+        const replay = scripted(read[n]);
+        const chunk: RawReport[] = [];
+        while (n < read.length && chunk.length < CONFIG.UNDERSTAND_BATCH && scripted(read[n]) === replay) {
+          chunk.push(read[n++]);
+        }
+        const parsed = await pipeline.understandBatch(chunk, ctx, ai, replay ? cache : null).catch(() => []);
         for (const raw of chunk) {
           const item = parsed.find((p) => p.report_id === raw.id);
           s.pairs.set(raw.id, { raw, parsed: item ?? unavailable(raw) });
@@ -228,8 +237,10 @@ export class Engine {
         }
       }
       const normal = [...fresh.values()].filter((p) => !p.raw.reply_to);
-      const links = normal.length
-        ? await pipeline.linkReports(
+      let links: Link[] = [];
+      if (normal.length) {
+        try {
+          links = await pipeline.linkReports(
             {
               fresh: normal,
               refs: [...s.refs.values()],
@@ -240,8 +251,23 @@ export class Engine {
             },
             ai,
             cache,
-          )
-        : [];
+          );
+          const linked = new Set(links.map((l) => l.report_id));
+          if (linked.size !== normal.length || normal.some((r) => !linked.has(r.raw.id))) {
+            throw new Error("Incomplete report links");
+          }
+        } catch {
+          // Discard partial linking work as a unit. Leave any later arrivals queued.
+          if (this.version !== version) return;
+          live.degraded = true;
+          for (const raw of batch) {
+            if (raw.reply_to || live.pairs.has(raw.id)) continue;
+            live.pairs.set(raw.id, { raw, parsed: unavailable(raw) });
+            live.pending.delete(raw.id);
+          }
+          return;
+        }
+      }
       let cause = batch.length ? "new report " + batch.at(-1)!.id : "simulation clock";
       const replies: Question[] = [];
       for (const { raw, parsed } of fresh.values()) {
