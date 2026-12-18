@@ -1,14 +1,14 @@
-# NeeruSignal v2 Implementation Plan
+# JalKavach v2 Implementation Plan
 
 > **For agents** • Follow AGENTS.md for scope, ownership and handoffs. Use node team/read.mjs to retrieve a step. This repository already exists. Skip git init, stage only your files and preserve the separate UI ownership in START-HERE.md.
 
-**Goal:** Build NeeruSignal, the flood duty officer's console from the merged framework: Gemini reads and reconciles conflicting reports, code scores evidence and plans fair coverage, and the officer approves every simulated action, for Epoch Zero statement 4.3.
+**Goal:** Build JalKavach, the flood duty officer's console from the merged framework: Gemini reads and reconciles conflicting reports, code scores evidence and plans fair coverage, and the officer approves every simulated action, for Epoch Zero statement 4.3.
 
 **Architecture:** One Node.js service holds one in-memory simulation per visitor and serves a JSON API plus a static console. Each step runs Read and Locate (Gemini), Match (Gemini embeddings), Reconcile (Gemini), evidence scoring and planning (code), then Explain (Gemini). Proposals carry the incident revision, so an outdated approval is refused. A working end-to-end slice exists after Task 6, and later tasks add layers to it.
 
 **Tech Stack:** Node.js 24 or later running TypeScript directly (no build step), Express 5, `@google/genai` 3.11, Zod 4, Leaflet 1.9, `node:test`. Hosted on Render's free plan.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-flooddesk-v2-design.md` ("spec 6.3" refers to it). The original framework PDF is an offline reference.
+**Spec:** `docs/superpowers/specs/2026-12-18-jalkavach-v2-design.md` ("spec 6.3" refers to it). The original framework PDF is an offline reference.
 
 ## Global Constraints
 
@@ -27,7 +27,7 @@
 
 ## Review Focus
 
-Failure modes the spec implies that are most likely to hurt a person using NeeruSignal. Each has a test in the task that owns the code.
+Failure modes the spec implies that are most likely to hurt a person using JalKavach. Each has a test in the task that owns the code.
 
 1. Reconcile returns a relation that points at a report outside the candidate incident, or gives no basis. The answer is discarded and the rule-based fallback is used. (Task 4)
 2. The Gemini quota runs out mid-night. Reports are kept, uncertain merges wait for review, the last valid plan stays with its time, and labels show `fallback`. (Tasks 3, 4, 6, 10)
@@ -1307,7 +1307,7 @@ test("plan metrics count urgent zones reached and urgent cases waiting", () => {
 ```yaml
 services:
   - type: web
-    name: neerusignal
+    name: jalkavach
     runtime: node
     plan: free
     buildCommand: npm ci
@@ -1320,7 +1320,7 @@ services:
         sync: false
 ```
 
-- [ ] **Step 3: Write `README.md`.** Sections, in order: what NeeruSignal does (three sentences, "simulated" stated); live link and video link; how Gemini is used (the five tasks and checks in spec 4.1, each with its file, and the models in spec 4.2); why scores and planning are plain code; measured outcomes (the table from Task 11); tech stack; run locally (`npm install`, copy `.env.example` to `.env` and add the key, `npm start`); tests (`npm test`); simulated data, sessions and the AI cache (say plainly that the scripted night and the two sample replies replay cached Gemini answers, that typed text calls Gemini live, and that state is in memory); team.
+- [ ] **Step 3: Write `README.md`.** Sections, in order: what JalKavach does (three sentences, "simulated" stated); live link and video link; how Gemini is used (the five tasks and checks in spec 4.1, each with its file, and the models in spec 4.2); why scores and planning are plain code; measured outcomes (the table from Task 11); tech stack; run locally (`npm install`, copy `.env.example` to `.env` and add the key, `npm start`); tests (`npm test`); simulated data, sessions and the AI cache (say plainly that the scripted night and the two sample replies replay cached Gemini answers, that typed text calls Gemini live, and that state is in memory); team.
 
 - [ ] **Step 4: Publish and deploy (needs a person).** Check `git status` shows no `.env`. Create a public GitHub repo and push. On Render, create a Blueprint from the repo and set `GEMINI_API_KEY`. Expected: `https://<name>.onrender.com/healthz` returns `{"ok":true}`.
 

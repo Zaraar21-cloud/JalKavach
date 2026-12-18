@@ -6,7 +6,7 @@ function fail() {
 }
 if (extra.length) fail()
 const spec = id === 'spec'
-const file = spec ? 'specs/2026-12-18-flooddesk-v2-design.md' : 'plans/2026-12-18-flooddesk-v2.md'
+const file = spec ? 'specs/2026-12-18-jalkavach-v2-design.md' : 'plans/2026-12-18-jalkavach-v2.md'
 const doc = readFileSync(new URL('../docs/superpowers/' + file, import.meta.url), 'utf8').replaceAll('\r\n','\n')
 const headings = [...doc.matchAll(spec ? /^## (\d+)\. .+$/gm : /^### Task (\d+).*$/gm)]
 if (id === 'list' && !mode) {
