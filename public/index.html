@@ -2,191 +2,53 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>JalKavach — Simulation | Flood Officer Console</title>
-    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#e9eff4" />
+    <meta name="description" content="Simulated flood officer console for the Musi River, Hyderabad." />
+    <title>JalKavach | Flood officer console</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <div class="console-shell">
-      <header class="topbar" role="banner">
-        <div class="brand-group">
-          <h1 class="brand-title">JalKavach</h1>
-          <span class="sim-badge" title="All reports, maps and actions in this console are simulated">Simulation</span>
-          <span id="fixture-banner" class="fixture-banner" hidden>Fixture preview (backend disconnected)</span>
-        </div>
+    <div id="map" role="region" aria-label="Flood map of the Musi River"></div>
 
-        <div class="clock-controls" aria-label="Simulation replay controls">
-          <div class="clock-wrap">
-            <span class="meta-label">Sim time</span>
-            <time id="clock" class="clock-value" aria-live="polite">00:00</time>
-          </div>
-          <div class="btn-group">
-            <button id="btn-start" type="button" class="btn btn-primary">Start</button>
-            <button id="btn-pause" type="button" class="btn">Pause</button>
-            <button id="btn-reset" type="button" class="btn btn-quiet">Reset</button>
-          </div>
-        </div>
+    <header class="top">
+      <h1 class="brand"><svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><use href="/icons.svg#mark" /></svg>JalKavach</h1>
+      <div class="tags">
+        <span class="tag">Simulation</span>
+        <button id="ai" class="tag tag-ai" type="button" aria-expanded="false" aria-controls="pop"></button>
+      </div>
+      <div class="clock">
+        <button id="reset" class="round round-quiet" type="button" aria-label="Start over" hidden></button>
+        <time id="clock">00:00</time>
+        <button id="play" class="round round-ink" type="button" aria-label="Start"></button>
+      </div>
+      <div class="night" aria-hidden="true"><i id="night"></i></div>
+    </header>
 
-        <div class="status-cluster">
-          <span id="resources-free" class="resources-pill">Resources: —</span>
-          <span id="ai-status" class="ai-status" role="status" aria-live="polite">Gemini: 0 live, 0 cached, 0 fallback, model —</span>
-        </div>
-      </header>
+    <ul id="zones" class="zones" aria-label="Water level by zone"></ul>
 
-      <div id="action-banner" class="action-banner" role="alert" hidden></div>
-
-      <main class="desk-grid" aria-label="Officer triage workspace">
-        <section class="pane pane-feed" aria-labelledby="feed-heading">
-          <div class="pane-head">
-            <h2 id="feed-heading">Report feed</h2>
-            <span id="feed-count" class="pane-count">0 reports</span>
-          </div>
-          <div id="feed" class="feed-list" role="list" aria-label="Incoming citizen reports"></div>
-        </section>
-
-        <section class="pane pane-map" aria-labelledby="map-heading">
-          <div class="pane-head">
-            <h2 id="map-heading">Situation map</h2>
-            <div id="map-legend" class="map-legend" aria-label="Incident band legend">
-              <span class="legend-item"><span class="swatch swatch-critical"></span>Critical</span>
-              <span class="legend-item"><span class="swatch swatch-high"></span>High</span>
-              <span class="legend-item"><span class="swatch swatch-moderate"></span>Moderate</span>
-              <span class="legend-item"><span class="swatch swatch-closed"></span>Closed</span>
-            </div>
-          </div>
-
-          <div class="map-stage">
-            <div id="map" class="map-canvas" role="region" aria-label="Musi River flood situation map"></div>
-          </div>
-
-          <div id="gauge-strip" class="gauge-strip" aria-label="Zone river gauges"></div>
-
-          <section class="unplaced-tray" aria-labelledby="unplaced-heading">
-            <div class="tray-head">
-              <h3 id="unplaced-heading">Needs location</h3>
-              <span id="unplaced-count" class="pane-count">0 unplaced</span>
-            </div>
-            <div id="unplaced" class="unplaced-list" aria-live="polite"></div>
-          </section>
-        </section>
-
-        <section class="pane pane-decisions" aria-labelledby="decisions-heading">
-          <div class="pane-head">
-            <h2 id="decisions-heading">Decisions</h2>
-            <span id="coverage-summary" class="pane-count">Zones: —</span>
-          </div>
-          <div id="decisions" class="decisions-scroll" aria-live="polite"></div>
-        </section>
-      </main>
-
-      <section class="drawer" aria-label="Audit and evidence inspector">
-        <div class="tab-bar" role="tablist" aria-label="Inspector views">
-          <button
-            id="tab-btn-evidence"
-            type="button"
-            role="tab"
-            class="tab-btn is-active"
-            aria-selected="true"
-            aria-controls="tab-evidence"
-            data-tab="evidence"
-          >
-            Incident evidence
-          </button>
-          <button
-            id="tab-btn-changes"
-            type="button"
-            role="tab"
-            class="tab-btn"
-            aria-selected="false"
-            aria-controls="tab-changes"
-            data-tab="changes"
-          >
-            Proposal changes
-          </button>
-          <button
-            id="tab-btn-resources"
-            type="button"
-            role="tab"
-            class="tab-btn"
-            aria-selected="false"
-            aria-controls="tab-resources"
-            data-tab="resources"
-          >
-            Resource status
-          </button>
-          <button
-            id="tab-btn-audit"
-            type="button"
-            role="tab"
-            class="tab-btn"
-            aria-selected="false"
-            aria-controls="tab-audit"
-            data-tab="audit"
-          >
-            Audit log
-          </button>
-        </div>
-
-        <div class="tab-panels">
-          <div id="tab-evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-evidence"></div>
-          <div id="tab-changes" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-changes" hidden></div>
-          <div id="tab-resources" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-resources" hidden></div>
-          <div id="tab-audit" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-audit" hidden></div>
-        </div>
-      </section>
-
-      <footer class="composer" aria-label="Add simulated report">
-        <form id="new-report-form" class="composer-form">
-          <div class="composer-field">
-            <label for="new-report-text" class="composer-label">
-              Add a simulated report (Telugu, Hindi, English or mixed)
-            </label>
-            <textarea
-              id="new-report-text"
-              class="composer-input"
-              rows="2"
-              maxlength="500"
-              placeholder="Example: Moosarambagh lane 4 lo neellu intloki vachesayi, 12 people on terrace, chest high."
-            ></textarea>
-          </div>
-          <div class="composer-side">
-            <div class="channel-group">
-              <label for="new-report-channel" class="meta-label">Channel</label>
-              <select id="new-report-channel" class="select-input">
-                <option value="whatsapp">WhatsApp</option>
-                <option value="call">Call</option>
-                <option value="sms">SMS</option>
-                <option value="app">App</option>
-                <option value="social">Social</option>
-                <option value="field">Field</option>
-              </select>
-            </div>
-            <button id="btn-send" type="submit" class="btn btn-primary">Send report</button>
-            <span id="typed-left" class="typed-left">Simulated input</span>
-          </div>
-        </form>
-      </footer>
+    <div class="tools">
+      <button id="layers" class="round" type="button" aria-label="Map layers" aria-expanded="false" aria-controls="pop"></button>
+      <button id="center" class="round" type="button" aria-label="Show whole area"></button>
     </div>
+    <div id="pop" class="pop" hidden></div>
 
-    <script src="/vendor/leaflet/leaflet.js"></script>
-    <script>
-      window.addEventListener(
-        "error",
-        (event) => {
-          const target = event.target;
-          if (target && target.tagName === "SCRIPT" && target.id === "app-entry") {
-            import("./views.js").then((views) => {
-              const previewActions = views.createFixtureActions((nextState) => {
-                views.render(nextState, previewActions);
-              });
-              views.render(previewActions.getState(), previewActions);
-            });
-          }
-        },
-        true
-      );
-    </script>
-    <script id="app-entry" type="module" src="./app.js"></script>
+    <aside id="panel" class="panel" aria-labelledby="panel-title" inert>
+      <div class="panel-grip" aria-hidden="true"></div>
+      <header class="panel-head">
+        <h2 id="panel-title" tabindex="-1"></h2>
+        <button id="panel-close" class="round round-quiet" type="button" aria-label="Close"></button>
+      </header>
+      <div id="panel-body" class="panel-body"></div>
+    </aside>
+
+    <section id="dock" class="dock" aria-label="Next decision"></section>
+    <nav id="nav" class="nav" aria-label="Sections"></nav>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <noscript>JalKavach needs JavaScript.</noscript>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

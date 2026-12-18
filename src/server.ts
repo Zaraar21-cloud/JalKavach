@@ -19,8 +19,8 @@ export function createApp(store: SessionStore): express.Express {
   app.disable("x-powered-by");
   app.get("/healthz", (_req, res) => res.json({ ok: true }));
   app.use(
-    "/vendor/leaflet",
-    express.static(fileURLToPath(new URL("../node_modules/leaflet/dist/", import.meta.url))),
+    "/vendor/maplibre",
+    express.static(fileURLToPath(new URL("../node_modules/maplibre-gl/dist/", import.meta.url)), { maxAge: "1d" }),
   );
   app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url))));
   const api = express.Router();

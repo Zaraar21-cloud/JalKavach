@@ -1,0 +1,8 @@
+JalKavach uses these open works.
+
+Map data     © OpenStreetMap contributors, Open Database License (openstreetmap.org/copyright)
+Map engine   MapLibre GL JS, BSD-3-Clause
+Icons        Phosphor Icons, MIT, Copyright (c) 2023 Phosphor Icons
+             The rescue boat and the shield mark were drawn for JalKavach.
+Archivo      The Archivo Project Authors, SIL Open Font License 1.1
+Anek         The Anek Project Authors (Ek Type), SIL Open Font License 1.1

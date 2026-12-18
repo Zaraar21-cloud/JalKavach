@@ -10,7 +10,7 @@ export function createClient(render, session, request = fetch, message = () => {
       const state = await response.json();
       if (ticket === sequence) render(state, actions);
     } catch (error) {
-      if (ticket === sequence) message("Unable to refresh. Retrying…");
+      if (ticket === sequence) message("Connection lost. Trying again.");
       console.error(error);
     }
   }
@@ -47,7 +47,7 @@ export function createClient(render, session, request = fetch, message = () => {
 }
 
 if (typeof window !== "undefined") {
-  const { render } = await import("./views.js");
+  const { render, notify } = await import("./views.js");
   const key = "jalkavach.session";
   let session = localStorage.getItem(key);
   if (!session || !/^[A-Za-z0-9-]{8,64}$/.test(session)) {
@@ -56,10 +56,7 @@ if (typeof window !== "undefined") {
     ).join("");
     localStorage.setItem(key, session);
   }
-  const actions = createClient(render, session, fetch, (text) => {
-    const el = document.getElementById("ai-status");
-    if (el) el.textContent = text;
-  });
+  const actions = createClient(render, session, fetch, notify);
   async function poll() {
     await actions.refresh();
     setTimeout(poll, 1500);
