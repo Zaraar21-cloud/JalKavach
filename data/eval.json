@@ -1,0 +1,22 @@
+[
+  {"id":"e001","label":"lift","channel":"call","sender_id":"eval-1","text":"Sai Residency B block lift stopped in floodwater. Two technicians are trapped inside.","sent_at":1,"received_at":1},
+  {"id":"e002","label":"pharmacy","channel":"sms","sender_id":"eval-2","text":"Amberpet clinic lo pharmacy ki neeru vachindi, insulin boxes ki ice packs kavali.","sent_at":2,"received_at":2},
+  {"id":"e003","label":"tailor","channel":"whatsapp","sender_id":"eval-3","text":"Moosarambagh Lane 4 tailor shop loft mein chaar log phanse hain, boat bhejo.","sent_at":3,"received_at":3},
+  {"id":"e004","label":"platform","channel":"field","sender_id":"eval-4","text":"Malakpet station platform two is flooded. Eight passengers need evacuation from the footbridge.","sent_at":4,"received_at":4},
+  {"id":"e005","label":"lift","channel":"sms","sender_id":"eval-5","text":"Sai Residency B block lift lo iddaru mechanics irukkunnaru. Current ledu, rescue cheyandi.","sent_at":5,"received_at":5},
+  {"id":"e006","label":"garage","channel":"call","sender_id":"eval-6","text":"Moosarambagh Lane 5 garage roof par chaar mechanics phanse hain. Boat chahiye.","sent_at":6,"received_at":6},
+  {"id":"e007","label":"nursery","channel":"app","sender_id":"eval-7","text":"Chaderghat Market nursery gate daggara teacher tho aiduguru pillalu unnaru. Safe place ki teesukellandi.","sent_at":7,"received_at":7},
+  {"id":"e008","label":"tailor","channel":"call","sender_id":"eval-8","text":"I can see four people above the tailor shop in Moosarambagh Lane 4. They need a rescue boat.","sent_at":8,"received_at":8},
+  {"id":"e009","label":"clinic-road","channel":"app","sender_id":"eval-9","text":"Outside Amberpet community hall a cyclist has a broken ankle in knee-deep water. Send a medic.","sent_at":9,"received_at":9},
+  {"id":"e010","label":"platform","channel":"whatsapp","sender_id":"eval-10","text":"Malakpet station platform 2 ke footbridge par aath yatri ruk gaye hain. Bahar nikaaliye.","sent_at":10,"received_at":10},
+  {"id":"e011","label":"pharmacy","channel":"field","sender_id":"eval-11","text":"The pharmacy at Amberpet clinic needs ice packs urgently to keep its insulin cold after flooding.","sent_at":11,"received_at":11},
+  {"id":"e012","label":"garage","channel":"app","sender_id":"eval-12","text":"Four people waving from the garage roof at Moosarambagh Lane 5 need a boat.","sent_at":12,"received_at":12},
+  {"id":"e013","label":"nursery","channel":"sms","sender_id":"eval-13","text":"Chaderghat Market nursery gate par paanch bachche aur teacher ko nikaalna hai.","sent_at":13,"received_at":13},
+  {"id":"e014","label":"bus","channel":"field","sender_id":"eval-14","text":"Malakpet bus depot wash bay water rising inside an empty bus, driver stranded on its roof. Send rescue.","sent_at":14,"received_at":14},
+  {"id":"e015","label":"lift","channel":"app","sender_id":"eval-15","text":"Sai Residency B block की लिफ्ट में दो मैकेनिक फंसे हैं। मदद भेजें।","sent_at":15,"received_at":15},
+  {"id":"e016","label":"tailor","channel":"whatsapp","sender_id":"eval-16","text":"Fwd: Moosarambagh Lane 4 tailor shop loft mein chaar log phanse hain, boat bhejo.","sent_at":16,"received_at":16},
+  {"id":"e017","label":"drinking-water","channel":"sms","sender_id":"eval-17","text":"Shanti old-age home lo drinking water aipoyindi. Water cans pampandi.","sent_at":17,"received_at":17},
+  {"id":"e018","label":"platform","channel":"call","sender_id":"eval-18","text":"Malakpet station platform 2 footbridge meeda enimidi mandi passengers unnaru. Bayataki teesukellandi.","sent_at":18,"received_at":18},
+  {"id":"e019","label":"nursery","channel":"field","sender_id":"eval-19","text":"Evacuate the teacher and five children waiting by the nursery gate at Chaderghat Market.","sent_at":19,"received_at":19},
+  {"id":"e020","label":"park","channel":"call","sender_id":"eval-20","text":"Malakpet Park mein maali ko saans lene mein dikkat hai, doctor bhejo.","sent_at":20,"received_at":20}
+]
