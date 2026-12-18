@@ -7,6 +7,12 @@ import { haversineKm } from "./geo.ts";
 import { recent, reportMap, waterLevels } from "./report-map.ts";
 import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
+import type { AiGateway } from "./ai/gateway.ts";
+import { loadCity } from "./city.ts";
+import { Demo } from "./demo.ts";
+import { Desk, nearestRelief, type DeskInput } from "./desk-ai.ts";
+import { Roads } from "./roads.ts";
+import { cacheOnlyGateway } from "./runtime.ts";
 
 const lat = z.number().min(-90).max(90),
   lng = z.number().min(-180).max(180);
@@ -36,7 +42,13 @@ const unit = z.strictObject({
   point,
   password,
 });
-const landmark = z.strictObject({ name, kind: z.enum(["office", "landmark"]), point });
+const landmark = z.strictObject({
+  name,
+  kind: z.enum(["office", "landmark", "relief"]),
+  point,
+  capacity: z.int().min(1).max(20000).optional(),
+});
+const newCity = z.strictObject({ name, state: name, center: point, password });
 const id = () => randomBytes(16).toString("hex");
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 const hash = (secret: string, salt = id()) => salt + "." + scryptSync(secret, salt, 32).toString("hex");
@@ -52,6 +64,10 @@ type Case = z.infer<typeof report> & {
   closed?: string;
   reviewed?: boolean;
   updated: number;
+  city: string;
+  same?: string; // joined to this case because both describe one rescue
+  demo?: boolean;
+  event?: string; // the recorded flood a demo report is based on
 };
 type Stop = { caseId: string; seats: number; via?: Point[] };
 type Unit = Omit<z.infer<typeof unit>, "password"> & {
@@ -65,15 +81,32 @@ type Unit = Omit<z.infer<typeof unit>, "password"> & {
   trail: Point[];
   paused: boolean;
   arrived: boolean;
+  city: string;
+  reliefId?: string; // where the people on board are going
+  way?: { lat: number; lng: number }[]; // streets ahead, demo crews only
+  demo?: boolean;
 };
+type City = {
+  id: string;
+  name: string;
+  state: string;
+  center: { lat: number; lng: number };
+  radiusKm: number;
+  auth?: string;
+  ready?: boolean;
+};
+type Landmark = z.infer<typeof landmark> & { id: string; city: string; sheltered?: number; note?: string; demo?: boolean };
 type State = {
   admin?: string;
   cases: Case[];
   units: Unit[];
-  landmarks: (z.infer<typeof landmark> & { id: string })[];
-  events: { at: number; by: string; text: string }[];
+  landmarks: Landmark[];
+  events: { at: number; by: string; text: string; city?: string; demo?: boolean }[];
+  cities: City[];
+  demo?: { on: boolean; next: number };
 };
-type Role = { role: "admin" | "operator"; unitId?: string; until: number };
+type Role = { role: "super" | "admin" | "operator"; city: string; unitId?: string; until: number };
+const DEMO_CITY = "hyderabad";
 const sum = (stops: Stop[]) => stops.reduce((n, s) => n + s.seats, 0);
 const assigned = (s: State, c: Case) => s.units.flatMap((u) => u.stops.filter((p) => p.caseId === c.id));
 const priority = { critical: 0, urgent: 1, standard: 2 };
@@ -90,21 +123,40 @@ function check(ok: unknown, message: string, status = 409): asserts ok {
 }
 
 // Single server, serialized synchronous mutations. Persist before making any write visible.
-export function operations(options: { file: string; adminKey?: string; localSetup?: boolean }) {
+export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; random?: () => number }) {
   const db = new DatabaseSync(options.file);
   db.exec("CREATE TABLE IF NOT EXISTS rescue (id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL)");
   const row = db.prepare("SELECT snapshot FROM rescue WHERE id=1").get();
   let state: State = row
     ? JSON.parse(String(row.snapshot))
-    : { cases: [], units: [], landmarks: [], events: [] };
+    : { cases: [], units: [], landmarks: [], events: [], cities: [] };
+  // Records made before cities existed belong to Hyderabad. Its shelters are added once.
+  const home = loadCity(DEMO_CITY);
+  state.cities ??= [];
+  if (!state.cities.length) {
+    const { center, radiusKm, state: region } = home;
+    state.cities.push({ id: home.id, name: home.name, state: region, center, radiusKm });
+  }
+  for (const record of [...state.cases, ...state.units, ...state.landmarks]) record.city ??= home.id;
+  const first = state.cities.find((c) => c.id === home.id);
+  if (first && !first.ready) {
+    first.ready = true;
+    addPlaces(state, home.places);
+  }
   const save = db.prepare("INSERT OR REPLACE INTO rescue VALUES (1, ?)");
   const envAdmin = options.adminKey ? hash(password.parse(options.adminKey)) : undefined;
+  save.run(JSON.stringify(state));
+  const desk = new Desk(options.ai ?? null, cacheOnlyGateway());
   const sessions = new Map<string, Role>();
   let lastDeskRead = 0;
   const limits = new Map<string, { count: number; expires: number }>();
   const app = express();
   app.disable("x-powered-by");
-  app.locals.close = () => db.close();
+  app.locals.demo = () => demo;
+  app.locals.close = () => {
+    demo.stop();
+    db.close();
+  };
   app.use((_req, res, next) => {
     res.set({
       "X-Content-Type-Options": "nosniff",
@@ -141,6 +193,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     ["resident", "Flood assistance"],
     ["operator", "Crew operations"],
     ["admin", "Rescue desk"],
+    ["super", "Cities"],
   ]) {
     const html = shell
       .replace('data-role="resident"', 'data-role="' + role + '"')
@@ -163,6 +216,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     !!options.localSetup &&
     !state.admin &&
     !envAdmin &&
+    !state.cities.some((c) => c.auth) &&
     ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") &&
     ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname) &&
     !req.get("x-forwarded-for");
@@ -198,38 +252,211 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   function staff(res: express.Response, admin = false): Role {
     const role = res.locals.staff as Role | undefined;
     check(role, "Sign in again.", 401);
+    check(role.role !== "super", "Open a city desk for this.", 403);
     check(!admin || role.role === "admin", "Administrator access required.", 403);
     return role;
   }
-  function change(by: string, action: (draft: State) => string | void) {
+  function owner(res: express.Response) {
+    const role = res.locals.staff as Role | undefined;
+    check(role, "Sign in again.", 401);
+    check(role.role === "super", "Super administrator access required.", 403);
+  }
+  function change(by: string, city: string, action: (draft: State) => string | void, isDemo = false) {
     const draft = structuredClone(state);
     const text = action(draft);
-    if (text) draft.events.unshift({ text, by, at: Date.now() });
+    if (text) draft.events.unshift({ text, by, at: Date.now(), city, ...(isDemo ? { demo: true } : {}) });
+    draft.events.length = Math.min(draft.events.length, 4000);
     save.run(JSON.stringify(draft));
     state = draft;
+    look(city);
   }
-  api.get("/access", (req, res) => res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin) }));
+  /** Gives the desk assistant the latest picture of one city. */
+  function look(city: string) {
+    desk.touch(city, (): DeskInput => ({
+      now: Date.now(),
+      cases: state.cases.filter((c) => c.city === city && (!c.closed || c.same)),
+      units: state.units.filter((u) => u.city === city),
+      relief: state.landmarks.filter((l) => l.city === city && l.kind === "relief"),
+      localities: city === home.id ? home.localities : [{ id: city, ...state.cities.find((c) => c.id === city)!.center, name: state.cities.find((c) => c.id === city)!.name, aliases: [] }],
+    }));
+  }
+  function addPlaces(d: State, places: typeof home.places, isDemo = false) {
+    for (const { lat, lng, ...p } of places)
+      if (!d.landmarks.some((l) => l.name === p.name)) d.landmarks.push({ ...p, id: id(), point: { lat, lng }, city: home.id, ...(isDemo ? { demo: true } : {}) });
+  }
+  const cityAt = (p: { lat: number; lng: number }) =>
+    state.cities
+      .map((c) => ({ c, km: haversineKm(c.center, p) }))
+      .filter((x) => x.km <= x.c.radiusKm)
+      .sort((a, b) => a.km - b.km)[0]?.c;
+  const demoOn = (city: string) => city === home.id && (!!state.demo?.on || state.cases.some((c) => c.demo && !c.closed));
+  const openCities = () => state.cities.map(({ auth, ready, ...c }) => c);
+
+  // The showcase uses the same actions as a real crew, so it can never do more than one.
+  let roads: Roads | undefined;
+  const perform = (name: string, body: Action) => {
+    const u = state.units.find((u) => u.id === name);
+    if (!u) return;
+    try {
+      change(u.name, u.city, (d) => act(d, d.units.find((x) => x.id === name)!, body), true);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error; // the administrator changed the plan first
+    }
+  };
+  const demo = new Demo(
+    {
+      units: () => state.units.filter((u) => u.demo && !u.paused),
+      target: (caseId) => state.cases.find((c) => c.id === caseId && !c.closed)?.point ?? null,
+      relief: (unitId) => {
+        const u = state.units.find((u) => u.id === unitId)!;
+        return state.landmarks.find((l) => l.id === u.reliefId)?.point ?? shelterFor(state, u.city, u.point)?.point ?? null;
+      },
+      move(unitId, p, way) {
+        const u = state.units.find((u) => u.id === unitId)!;
+        u.point = p;
+        u.measured = Date.now();
+        u.source = "gps";
+        u.way = way;
+      },
+      arrive: (unitId, caseId) => perform(unitId, { action: "arrive", caseId }),
+      board(unitId, caseId) {
+        const stop = state.units.find((u) => u.id === unitId)?.stops[0], c = state.cases.find((c) => c.id === caseId);
+        if (stop?.caseId === caseId && c) perform(unitId, { action: "pickup", caseId, people: stop.seats, picked: c.picked });
+      },
+      land(unitId) {
+        for (const ride of state.units.find((u) => u.id === unitId)?.aboard ?? []) {
+          const c = state.cases.find((c) => c.id === ride.caseId);
+          if (c) perform(unitId, { action: "land", caseId: c.id, people: ride.seats, safe: c.safe });
+        }
+      },
+      report(r, age) {
+        const created = Date.now() - age;
+        change("Resident", home.id, (d) => {
+          d.cases.push({ id: id(), owner: digest("demo:" + r.from), city: home.id, demo: true, event: r.event, created, updated: created, picked: 0, safe: 0, phone: "", place: r.place, details: r.text, people: r.people, depth: r.depth, priority: r.priority, point: { lat: r.lat, lng: r.lng, accuracy: 14 } });
+          d.demo = { on: true, next: demo.next + 1 };
+          return "Received " + (r.people ? "rescue request" : "flood report") + " · " + r.place;
+        }, true);
+      },
+    },
+    home,
+    () => (roads ??= new Roads()),
+    options.random,
+  );
+  function setDemo(action: "start" | "stop" | "clear") {
+    if (action !== "start") demo.stop();
+    change("Administrator", home.id, (d) => {
+      if (action === "stop") d.demo = { on: false, next: demo.next };
+      if (action === "clear") {
+        demo.reset();
+        const gone = new Set(d.cases.filter((c) => c.demo).map((c) => c.id));
+        check(!d.units.some((u) => !u.demo && [...u.stops, ...u.aboard].some((s) => gone.has(s.caseId))), "A real crew is on a demo case. Finish it first.");
+        d.cases = d.cases.filter((c) => !c.demo);
+        d.units = d.units.filter((u) => !u.demo);
+        d.landmarks = d.landmarks.filter((l) => !l.demo);
+        for (const l of d.landmarks) if (l.city === home.id) delete l.sheltered;
+        d.events = d.events.filter((e) => !e.demo);
+        delete d.demo;
+      }
+      if (action === "start") {
+        addPlaces(d, home.demo.places, true);
+        for (const { lat, lng, ...u } of home.demo.fleet)
+          if (!d.units.some((x) => x.name === u.name))
+            d.units.push({ ...u, id: id(), city: home.id, demo: true, auth: hash(id()), point: { lat, lng }, measured: Date.now(), source: "manual", stops: [], aboard: [], trail: [], paused: false, arrived: false });
+        d.demo = { on: true, next: demo.next };
+      }
+      return { start: "Started the demo", stop: "Paused the demo", clear: "Cleared the demo" }[action];
+    }, true);
+    if (action === "start") demo.start();
+  }
+  if (state.demo) {
+    demo.next = state.demo.next;
+    if (state.demo.on) demo.start();
+  }
+  for (const c of state.cities) look(c.id);
+
+  api.get("/access", (req, res) =>
+    res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin || state.cities.some((c) => c.auth)), cities: openCities() }),
+  );
+  // Public: where help goes, and where floods have been before.
+  api.get("/city", (req, res) => {
+    const wanted = state.cities.find((c) => c.id === req.query.id) ?? state.cities[0];
+    const { auth, ready, ...city } = wanted;
+    res.json({
+      ...city,
+      demo: demoOn(city.id),
+      floods: city.id === home.id ? home.floods : [],
+      relief: state.landmarks.filter((l) => l.city === city.id && l.kind === "relief").map(({ id, name, point, capacity, sheltered, note, demo }) => ({ id, name, point, capacity, sheltered: sheltered ?? 0, note, demo })),
+    });
+  });
+  api.post("/demo", (req, res) => {
+    const who = staff(res, true);
+    check(who.city === home.id, "The demo is set up for Hyderabad.", 404);
+    setDemo(z.strictObject({ action: z.enum(["start", "stop", "clear"]) }).parse(req.body).action);
+    res.json({ ok: true });
+  });
+
+  api.get("/cities", (_req, res) => {
+    owner(res);
+    res.json({
+      role: "super",
+      cities: state.cities.map(({ auth, ready, ...c }) => ({
+        ...c,
+        access: !!auth,
+        open: state.cases.filter((x) => x.city === c.id && !x.closed).length,
+        units: state.units.filter((x) => x.city === c.id).length,
+        relief: state.landmarks.filter((x) => x.city === c.id && x.kind === "relief").length,
+        safe: state.cases.filter((x) => x.city === c.id).reduce((n, x) => n + x.safe, 0),
+      })),
+    });
+  });
+  api.post("/cities", (req, res) => {
+    owner(res);
+    const b = newCity.parse(req.body);
+    const key = b.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || id().slice(0, 8);
+    change("Super administrator", key, (d) => {
+      check(!d.cities.some((c) => c.id === key), "That city is already set up.");
+      d.cities.push({ id: key, name: b.name, state: b.state, center: b.center, radiusKm: 40, auth: hash(b.password), ready: true });
+      return "Added " + b.name;
+    });
+    res.status(201).json({ id: key });
+  });
+  api.post("/cities/:id/access", (req, res) => {
+    owner(res);
+    const b = z.strictObject({ password }).parse(req.body);
+    change("Super administrator", String(req.params.id), (d) => {
+      const c = d.cities.find((c) => c.id === req.params.id);
+      check(c, "That city is not set up.", 404);
+      c.auth = hash(b.password);
+      return "Changed the administrator passphrase";
+    });
+    for (const [token, s] of sessions) if (s.role === "admin" && s.city === req.params.id) sessions.delete(token);
+    res.json({ ok: true });
+  });
   api.post("/login", (req, res) => {
     const b = z
       .strictObject({
-        role: z.enum(["admin", "operator"]),
+        role: z.enum(["super", "admin", "operator"]),
         password,
         name: name.optional(),
+        city: name.optional(),
         setup: z.boolean().optional(),
       })
       .parse(req.body);
-    if (b.role === "admin" && b.setup) {
+    const city = state.cities.find((c) => c.id === b.city) ?? state.cities[0];
+    if (b.role !== "operator" && b.setup) {
       check(canSetup(req), "Local setup is unavailable.", 403);
-      change("Administrator", (d) => {
+      change("Administrator", city.id, (d) => {
         d.admin = hash(b.password);
         return "Set up the rescue desk";
       });
     }
     const u = b.role === "operator" ? state.units.find((u) => u.name === b.name) : undefined;
-    const saved = b.role === "admin" ? envAdmin || state.admin : u?.auth;
-    check(saved && matches(b.password, saved), "Check the name and passphrase.", 401);
+    // The owner's passphrase opens every city. A city passphrase opens only its own desk.
+    const top = envAdmin || state.admin;
+    const saved = b.role === "operator" ? [u?.auth] : b.role === "super" ? [top] : [city.auth, top];
+    check(saved.some((s) => s && matches(b.password, s)), "Check the name and passphrase.", 401);
     const token = id() + id();
-    sessions.set(digest("Bearer " + token), { role: b.role, unitId: u?.id, until: Date.now() + 8 * 3600000 });
+    sessions.set(digest("Bearer " + token), { role: b.role, city: u?.city ?? city.id, unitId: u?.id, until: Date.now() + 8 * 3600000 });
     res.json({ token });
   });
   api.post("/logout", (_req, res) => {
@@ -237,12 +464,12 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.json({ ok: true });
   });
 
-  api.get("/flood-map", (_req, res) => res.json(reportMap(state.cases)));
+  api.get("/flood-map", (_req, res) => res.json({ ...reportMap(state.cases), ...(demoOn(home.id) ? { demo: true } : {}) }));
   api.post("/nearby", (req, res) => {
     const p = point.parse(req.body);
     const now = Date.now();
-    const count = state.cases.filter((c) => recent(c, now) && haversineKm(c.point, p) <= 1).length;
-    res.json({ count });
+    const close = state.cases.filter((c) => recent(c, now) && haversineKm(c.point, p) <= 1);
+    res.json({ count: close.length, ...(close.some((c) => c.demo) ? { demo: true } : {}) });
   });
   api.get("/mine", (_req, res) => {
     res.set("X-Desk-Active", Date.now() - lastDeskRead < 30000 ? "yes" : "no");
@@ -251,7 +478,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         .filter((c) => c.owner === res.locals.owner)
         .map((c) => {
           const { owner, ...own } = c;
-          return { ...own, assigned: sum(assigned(state, c)) };
+          const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
+          const to = state.landmarks.find((l) => l.id === unit?.reliefId);
+          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
         })
         .reverse(),
     );
@@ -260,7 +489,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const b = report.parse(req.body);
     const owner = res.locals.owner,
       now = Date.now(),
-      ref = id();
+      ref = id(),
+      city = cityAt(b.point);
+    check(city, "JalKavach has no rescue desk near this place yet. In India, call 112.", 422);
     check(
       !state.cases.some(
         (c) =>
@@ -272,14 +503,14 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       ),
       "You already sent this report. Check My reports.",
     );
-    change("Resident", (d) => {
-      d.cases.push({ ...b, owner, id: ref, picked: 0, safe: 0, created: now, updated: now });
+    change("Resident", city.id, (d) => {
+      d.cases.push({ ...b, owner, id: ref, city: city.id, picked: 0, safe: 0, created: now, updated: now });
       return "Received " + (b.people ? "rescue request" : "flood report") + " · " + ref.slice(0, 6);
     });
     res.status(201).json({ id: ref });
   });
   api.post("/cases/:id/cancel", (req, res) => {
-    change("Resident", (d) => {
+    change("Resident", state.cases.find((c) => c.id === req.params.id)?.city ?? home.id, (d) => {
       const c = d.cases.find((c) => c.id === req.params.id && c.owner === res.locals.owner);
       check(c, "Report unavailable.", 404);
       check(
@@ -297,47 +528,53 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const who = staff(res);
     if (who.role === "admin") lastDeskRead = Date.now();
     const units = state.units
-      .filter((u) => who.role === "admin" || u.id === who.unitId)
+      .filter((u) => u.city === who.city && (who.role === "admin" || u.id === who.unitId))
       .map(({ auth, ...u }) => u);
     const visible = new Set(units.flatMap((u) => [...u.stops, ...u.aboard].map((p) => p.caseId)));
     const cases = state.cases
-      .filter((c) => who.role === "admin" || visible.has(c.id))
+      .filter((c) => c.city === who.city && (who.role === "admin" || visible.has(c.id)))
       .sort((a, b) => priority[a.priority] - priority[b.priority] || a.created - b.created)
       .map((c) => {
         const { owner, ...safe } = c;
         return { ...safe, assigned: sum(assigned(state, c)) };
       });
+    const { auth, ready, ...city } = state.cities.find((c) => c.id === who.city)!;
+    const admin = who.role === "admin";
     res.json({
       role: who.role,
+      city,
       units,
       cases,
-      landmarks: state.landmarks,
-      events: who.role === "admin" ? state.events.slice(0, 200) : [],
+      landmarks: state.landmarks.filter((l) => l.city === who.city),
+      events: admin ? state.events.filter((e) => (e.city ?? home.id) === who.city).slice(0, 200) : [],
+      brief: admin ? desk.brief(who.city) : null,
+      demo: admin && who.city === home.id ? { on: !!state.demo?.on, started: !!state.demo, left: home.demo.reports.length - demo.next, nextAt: demo.nextAt } : null,
     });
   });
   api.post("/landmarks", (req, res) => {
-    staff(res, true);
+    const { city } = staff(res, true);
     const b = landmark.parse(req.body);
-    change("Administrator", (d) => {
-      d.landmarks.push({ id: id(), ...b });
+    change("Administrator", city, (d) => {
+      d.landmarks.push({ id: id(), city, ...b });
       return "Added " + b.name;
     });
     res.json({ ok: true });
   });
   api.post("/landmarks/:id/remove", (req, res) => {
-    staff(res, true);
-    change("Administrator", (d) => {
-      const item = d.landmarks.find((l) => l.id === req.params.id);
+    const { city } = staff(res, true);
+    change("Administrator", city, (d) => {
+      const item = d.landmarks.find((l) => l.id === req.params.id && l.city === city);
       check(item, "That landmark is no longer available.");
+      check(!d.units.some((u) => u.reliefId === item.id && (u.aboard.length || u.stops.length)), "A crew is taking people there. Choose another relief point for them first.");
       d.landmarks = d.landmarks.filter((l) => l.id !== item.id);
       return "Removed " + item.name;
     });
     res.json({ ok: true });
   });
   api.post("/units", (req, res) => {
-    staff(res, true);
+    const { city } = staff(res, true);
     const b = unit.parse(req.body);
-    change("Administrator", (d) => {
+    change("Administrator", city, (d) => {
       check(
         !d.units.some((u) => u.name.toLowerCase() === b.name.toLowerCase()),
         "That crew name is already in use.",
@@ -346,6 +583,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       d.units.push({
         ...u,
         id: id(),
+        city,
         auth: hash(password),
         stops: [],
         aboard: [],
@@ -359,8 +597,24 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     });
     res.status(201).json({ ok: true });
   });
+  // One rescue reported twice keeps one case. The other stays on record as extra proof.
+  api.post("/cases/:id/join", (req, res) => {
+    const { city } = staff(res, true);
+    const b = z.strictObject({ into: name }).parse(req.body);
+    change("Administrator", city, (d) => {
+      const c = d.cases.find((c) => c.id === req.params.id && c.city === city), to = d.cases.find((c) => c.id === b.into && c.city === city);
+      check(c && to && c !== to && !c.closed && !to.closed, "One of these reports was just closed. Check again.");
+      check(!assigned(d, c).length && !c.picked, "A crew is already on this report.");
+      for (const other of d.cases) if (other.same === c.id) other.same = to.id;
+      c.same = to.id;
+      c.closed = "Same rescue as " + to.place;
+      c.updated = Math.max(c.updated + 1, Date.now());
+      return "Joined " + c.place + " with " + to.place;
+    });
+    res.json({ ok: true });
+  });
   api.post("/cases/:id/review", (req, res) => {
-    staff(res, true);
+    const { city } = staff(res, true);
     const b = z
       .strictObject({
         priority: severity,
@@ -368,8 +622,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         updated: z.number(),
       })
       .parse(req.body);
-    change("Administrator", (d) => {
-      const c = d.cases.find((c) => c.id === req.params.id);
+    change("Administrator", city, (d) => {
+      const c = d.cases.find((c) => c.id === req.params.id && c.city === city);
       check(c && !c.closed && c.updated === b.updated, "Report changed. Refresh and review it again.");
       if (b.close) {
         check(
@@ -392,7 +646,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       caseId: name,
       seats: z.int().positive(),
       first: z.boolean(),
+      reliefId: name.optional(),
     }),
+    z.strictObject({ action: z.literal("relief"), reliefId: name }),
     z.strictObject({ action: z.enum(["next", "remove", "arrive"]), caseId: name }),
     z.strictObject({
       action: z.literal("route"),
@@ -416,6 +672,10 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     z.strictObject({ action: z.literal("status"), paused: z.boolean() }),
     z.strictObject({ action: z.literal("position"), point: fix, source: z.enum(["gps", "manual"]) }),
   ]);
+  type Action = z.infer<typeof action>;
+  function shelterFor(d: State, city: string, from: { lat: number; lng: number }, seats = 1) {
+    return nearestRelief(d.landmarks.filter((l) => l.city === city && l.kind === "relief"), from, seats);
+  }
   api.post("/units/:id/action", (req, res) => {
     const who = staff(res);
     check(who.role === "admin" || who.unitId === req.params.id, "This boat belongs to another crew.", 403);
@@ -423,11 +683,20 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const admin = who.role === "admin";
     if (["assign", "next", "remove", "route"].includes(b.action))
       check(admin, "Administrator access required.", 403);
-    change(
-      admin ? "Administrator" : (state.units.find((u) => u.id === who.unitId)?.name ?? "Operator"),
-      (d) => {
-        const u = d.units.find((u) => u.id === req.params.id);
-        check(u, "Crew unavailable.", 404);
+    change(admin ? "Administrator" : (state.units.find((u) => u.id === who.unitId)?.name ?? "Operator"), who.city, (d) => {
+      const u = d.units.find((u) => u.id === req.params.id && u.city === who.city);
+      check(u, "Crew unavailable.", 404);
+      return act(d, u, b);
+    });
+    res.json({ ok: true });
+  });
+  function act(d: State, u: Unit, b: Action): string | void {
+        if (b.action === "relief") {
+          const to = d.landmarks.find((l) => l.id === b.reliefId && l.city === u.city && l.kind === "relief");
+          check(to, "That relief point is not available.");
+          u.reliefId = to.id;
+          return u.name + " now heads to " + to.name;
+        }
         if (b.action === "position") {
           // A manual pin or a long reporting gap breaks the GPS trail.
           if (b.source === "manual" || Date.now() - u.measured > 120000) u.trail = [];
@@ -446,7 +715,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           u.paused = b.paused;
           return u.name + (b.paused ? " went off duty" : " is available");
         }
-        const c = d.cases.find((c) => c.id === b.caseId);
+        const c = d.cases.find((c) => c.id === b.caseId && c.city === u.city);
         check(c && !c.closed, "Report is no longer active.");
         const stop = u.stops.find((p) => p.caseId === c.id);
         const label = u.name + " · " + c.place + " · " + c.id.slice(0, 6);
@@ -460,12 +729,18 @@ export function operations(options: { file: string; adminKey?: string; localSetu
             u.arrived = false;
           } else u.stops.push(next);
           c.reviewed = true;
+          const to = d.landmarks.find((l) => l.id === b.reliefId && l.city === u.city && l.kind === "relief") ?? (u.reliefId ? undefined : shelterFor(d, u.city, c.point, b.seats));
+          if (to) u.reliefId = to.id;
         } else if (b.action === "land") {
           const ride = u.aboard.find((p) => p.caseId === c.id);
           check(c.safe === b.safe && ride && b.people <= ride.seats, "Check the people still on board.");
           ride.seats -= b.people;
           c.safe += b.people;
           u.aboard = u.aboard.filter((p) => p.seats);
+          const to = d.landmarks.find((l) => l.id === u.reliefId);
+          if (to) to.sheltered = (to.sheltered ?? 0) + b.people;
+          if (c.demo && c.safe === c.people) c.closed = "Everyone reached " + (to?.name ?? "safety");
+          if (!u.aboard.length && !u.stops.length) delete u.reliefId;
         } else {
           check(stop, "Stop changed. Check the current route.");
           if (b.action === "next" || b.action === "remove") {
@@ -526,10 +801,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           " · " +
           label
         );
-      },
-    );
-    res.json({ ok: true });
-  });
+  }
   api.use((_req, res) => res.status(404).json({ error: "Unknown route." }));
   app.use(((err, _req, res, _next) => {
     const status =

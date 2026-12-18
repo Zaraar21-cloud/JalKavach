@@ -1,5 +1,5 @@
 // Turns OpenStreetMap extracts (Overpass "out geom" JSON) into the small files the console ships in public/geo.
-// Usage: node scripts/build-map.ts <folder with p_main.json, p_minor.json, p_water.json, p_green.json, p_rail.json>
+// Usage: node scripts/build-map.ts <folder with p_main, p_minorA to C, p_water, p_green and p_rail .json>
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { loadData } from "../src/data.ts";
 
@@ -9,7 +9,7 @@ const dir = process.argv[2];
 if (!dir) throw Error("Pass the folder that holds the Overpass extracts");
 const ways = (name: string) => (JSON.parse(readFileSync(dir + "/p_" + name + ".json", "utf8")).elements as Way[]).filter((w) => w.geometry);
 
-const OUTER = { w: 78.442, e: 78.568, s: 17.337, n: 17.423 };
+const OUTER = { w: 78.386, e: 78.584, s: 17.286, n: 17.424 };
 const INNER = { w: 78.472, e: 78.54, s: 17.358, n: 17.404 };
 const MX = Math.cos((17.38 * Math.PI) / 180) * 111320, MY = 110574; // metres per degree here
 const metres = (a: Point, b: Point) => Math.hypot((a[0] - b[0]) * MX, (a[1] - b[1]) * MY);
@@ -45,13 +45,30 @@ function clip(way: Way, box: typeof OUTER): Point[][] {
   return out;
 }
 const lines = (list: Way[], box: typeof OUTER, tolerance: number) => list.flatMap((w) => clip(w, box).map((l) => simplify(l, tolerance).map(round)));
+
+/** Streets keep every junction, so src/roads.ts can follow them from one to the next. */
+const streetKey = (p: Point) => p[0] + "," + p[1];
+const seen = new Map<string, number>();
+function streets(list: Way[], tolerance: number) {
+  return list.flatMap((w) => clip(w, OUTER)).map((l) => {
+    const out: Point[] = [];
+    let from = 0;
+    for (let i = 1; i < l.length; i++) if (i === l.length - 1 || seen.get(streetKey(l[i]))! > 1) {
+      out.push(...simplify(l.slice(from, i + 1), tolerance).slice(0, i === l.length - 1 ? undefined : -1));
+      from = i;
+    }
+    return out.map(round);
+  });
+}
 // Small batches, so each map tile only carries the lines it needs.
 const multi = (kind: string, all: Point[][]) => Array.from({ length: Math.ceil(all.length / 80) }, (_, i) =>
   ({ type: "Feature", properties: { kind }, geometry: { type: "MultiLineString", coordinates: all.slice(i * 80, i * 80 + 80) } }));
 const area = (kind: string, shapes: Point[][][]) => shapes.map((coordinates) => ({ type: "Feature", properties: { kind }, geometry: { type: "Polygon", coordinates } }));
 
-const STREETS = { w: 78.46, e: 78.552, s: 17.35, n: 17.412 };
 const main = ways("main"), water = ways("water");
+const unique = new Map(["minorA", "minorB", "minorC"].flatMap(ways).map((w) => [w.id, w]));
+const minor = [...unique.values()];
+for (const w of [...main, ...minor]) for (const p of w.geometry!) { const k = p.lon + "," + p.lat; seen.set(k, (seen.get(k) ?? 0) + 1); }
 const rank = (w: Way) => (/trunk|primary|motorway/.test(w.tags!.highway) ? "major" : "medium");
 const polygons = (list: Way[], smallest: number) => list.filter((w) => {
   const g = w.geometry!;
@@ -66,9 +83,9 @@ const river = lines(musi, OUTER, 1e-5);
 const base = { type: "FeatureCollection", features: [
   ...area("green", polygons(ways("green"), 9000)),
   ...area("water", polygons(water.filter((w) => w.tags?.natural === "water"), 1500)),
-  ...multi("minor", lines(ways("minor"), STREETS, 4e-5)),
-  ...multi("medium", lines(main.filter((w) => rank(w) === "medium"), OUTER, 2e-5)),
-  ...multi("major", lines(main.filter((w) => rank(w) === "major"), OUTER, 2e-5)),
+  ...multi("minor", streets(minor, 4e-5)),
+  ...multi("medium", streets(main.filter((w) => rank(w) === "medium"), 2e-5)),
+  ...multi("major", streets(main.filter((w) => rank(w) === "major"), 2e-5)),
   ...multi("rail", lines(ways("rail"), OUTER, 3e-5)),
   ...multi("drain", lines(drains, OUTER, 1e-5)),
   ...multi("river", river),

@@ -1,0 +1,221 @@
+import { test, type TestContext } from "node:test";
+import { strict as assert } from "node:assert";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AiGateway } from "../src/ai/gateway.ts";
+import { loadCity } from "../src/city.ts";
+import { GAP_MS, type Demo } from "../src/demo.ts";
+import { assess, type DeskCase, type DeskInput } from "../src/desk-ai.ts";
+import { operations } from "../src/operations.ts";
+import { along, metres, Roads } from "../src/roads.ts";
+import { cacheOnlyGateway } from "../src/runtime.ts";
+import { listen } from "./helpers/app.ts";
+
+const key = "owner-passphrase-1", cityKey = "city-passphrase-1";
+const home = loadCity();
+function client(base: string) {
+  const session = randomBytes(24).toString("hex");
+  let auth = "";
+  return async (path: string, body?: unknown, status = 200) => {
+    const res = await fetch(base + "/api/" + path, { method: body ? "POST" : "GET", headers: { "x-session-id": session, "Content-Type": "application/json", Authorization: auth }, body: body ? JSON.stringify(body) : undefined });
+    const result = await res.json();
+    assert.equal(res.status, status, path + " " + (result.error ?? ""));
+    if (result.token) auth = "Bearer " + result.token;
+    return result;
+  };
+}
+async function open(t: TestContext, options: Partial<Parameters<typeof operations>[0]> = {}) {
+  const app = operations({ file: ":memory:", adminKey: key, random: () => 0, ...options });
+  t.after(() => app.locals.close());
+  const url = await listen(app), admin = client(url);
+  await admin("login", { role: "admin", city: "hyderabad", password: key });
+  return { url, admin, demo: app.locals.demo() as Demo };
+}
+const settle = async (admin: ReturnType<typeof client>, ready: (d: any) => boolean) => {
+  for (let i = 0; i < 100; i++) {
+    const d = await admin("desk");
+    if (ready(d)) return d;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw Error("The desk never settled");
+};
+const at = (lat: number, lng: number) => ({ lat, lng });
+const row = (id: string, extra: Partial<DeskCase>): DeskCase => ({ id, owner: id, place: "Moosa Nagar", details: "", point: at(17.3796, 78.4945), people: 6, picked: 0, depth: "waist", created: 1_000_000, ...extra });
+const input = (cases: DeskCase[]): DeskInput => ({ cases, now: 1_600_000, localities: home.localities, relief: [{ id: "full", name: "Full", point: at(17.3797, 78.4946), capacity: 5, sheltered: 3 }, { id: "hall", name: "Hall", point: at(17.3769, 78.4969), capacity: 150 }],
+  units: [{ id: "b1", name: "Boat 1", kind: "boat", capacity: 8, point: at(17.3838, 78.4903), paused: false, stops: [], aboard: [{ caseId: "other", seats: 4 }] }] });
+
+test("Hyderabad starts with its recorded shelters and floods, and the public sees them", async (t) => {
+  const { url, admin } = await open(t);
+  const city = await client(url)("city");
+  assert.equal(city.demo, false);
+  assert.ok(city.floods.length >= 10 && city.floods.every((f: any) => /^https:/.test(f.source)));
+  assert.deepEqual(city.relief.map((r: any) => r.name).sort(), home.places.filter((p) => p.kind === "relief").map((p) => p.name).sort());
+  const d = await admin("desk");
+  assert.equal(d.city.name, "Hyderabad");
+  assert.deepEqual([d.cases.length, d.units.length], [0, 0]);
+});
+
+test("the super administrator adds a city and its administrator cannot see another city", async (t) => {
+  const { url, admin } = await open(t);
+  const owner = client(url), local = client(url), person = client(url);
+  await admin("cities", undefined, 403);
+  await owner("login", { role: "super", password: cityKey }, 401);
+  await owner("login", { role: "super", password: key });
+  await owner("desk", undefined, 403);
+  const { id } = await owner("cities", { name: "Warangal", state: "Telangana", center: at(17.9689, 79.5941), password: cityKey }, 201);
+  await owner("cities", { name: "Warangal", state: "Telangana", center: at(17.9689, 79.5941), password: cityKey }, 409);
+  await local("login", { role: "admin", city: "hyderabad", password: cityKey }, 401);
+  await local("login", { role: "admin", city: id, password: cityKey });
+  const report = { place: "Fort road", people: 3, priority: "urgent", phone: "", details: "Test only" };
+  await person("reports", { ...report, point: at(17.97, 79.6) }, 201);
+  await person("reports", { ...report, point: at(12.97, 77.59) }, 422);
+  assert.equal((await local("desk")).cases.length, 1);
+  assert.equal((await admin("desk")).cases.length, 0);
+  await local("demo", { action: "start" }, 404);
+  assert.deepEqual((await owner("cities")).cities.map((c: any) => [c.id, c.open]), [["hyderabad", 0], ["warangal", 1]]);
+  await owner("cities/warangal/access", { password: "another-passphrase" });
+  await local("desk", undefined, 401);
+});
+
+test("records saved before cities existed stay on the Hyderabad desk", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jal-old-")), file = join(dir, "desk.sqlite");
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE rescue (id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL)");
+  const report = { id: "c1", owner: "o", point: at(17.38, 78.5), place: "Bridge", details: "", priority: "urgent", people: 2, phone: "", picked: 0, safe: 0, created: Date.now(), updated: 1 };
+  old.prepare("INSERT INTO rescue VALUES (1, ?)").run(JSON.stringify({ cases: [report], units: [], landmarks: [{ id: "l1", name: "My office", kind: "office", point: at(17.4, 78.5) }], events: [] }));
+  old.close();
+  const app = operations({ file, adminKey: key });
+  try {
+    const admin = client(await listen(app));
+    await admin("login", { role: "admin", password: key });
+    const d = await admin("desk");
+    assert.deepEqual(d.cases.map((c: any) => c.id), ["c1"]);
+    assert.ok(d.landmarks.some((l: any) => l.name === "My office") && d.landmarks.some((l: any) => l.kind === "relief"));
+  } finally {
+    app.locals.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("forwards count once and wait for a check, while repeats and conflicts are pointed out", async () => {
+  const rumour = "FORWARDED AS RECEIVED: the dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!";
+  const brief = await assess(input([
+    row("a", { details: "6 of us on the roof with two children. Water is waist high." }),
+    row("b", { details: "I can see a family of 6 on a roof.", point: at(17.3798, 78.4947), created: 1_060_000 }),
+    ...["r1", "r2", "r3"].map((id, i) => row(id, { details: rumour, people: 300, depth: "chest", place: "Chaderghat", point: at(17.3815 + i / 1e4, 78.4885), created: 1_100_000 + i * 60_000 })),
+  ]), cacheOnlyGateway(), null);
+  assert.deepEqual([brief.cases.r3.reports, brief.cases.r3.sources, brief.cases.r3.tier], [3, 1, "weak"]);
+  assert.deepEqual(brief.cases.b.maybe, ["a"]);
+  assert.equal(brief.order[0], "a");
+  const [next] = brief.suggestions;
+  // Four of eight seats are taken, so only four more are offered. The fuller shelter is passed over.
+  assert.deepEqual([next.unitId, next.caseId, next.seats, next.reliefId, next.source], ["b1", "a", 4, "hall", "rule"]);
+  assert.match(next.reason, /6 people, waist-deep water, someone who needs extra care/);
+  assert.ok(brief.checks.some((c) => c.about === "existence"));
+  assert.ok(!brief.suggestions.some((s) => s.caseId.startsWith("r")));
+});
+
+test("Gemini's reading adds a translation and flags a message that disagrees with its form", async () => {
+  const ai: AiGateway = {
+    stats: () => ({ live_calls: 1, failures: 0, last_model: "test", degraded: false }),
+    embed: async (texts) => texts.map(() => [1, 0]),
+    async generateJson(req) {
+      const body = JSON.parse(String(req.input));
+      if (req.task !== "understand") return req.schema.parse({ items: [] });
+      return req.schema.parse({ items: body.reports.map((r: any) => ({ report_id: r.report_id, language: "Telugu", english_summary: "Nine people are stuck in Tolichowki.", need_type: "rescue", place_id: "tolichowki", location_text: "Tolichowki", ask_back: "", people_count: 9, vulnerable: false, water_level: "waist", firsthand: true, forwarded: false, checkable_detail: true, observed_minutes_ago: -1, all_clear_scope: "not_applicable" })) });
+    },
+  };
+  const { cases } = await assess(input([row("a", { details: "Tolichowki lo 9 mandi unnaru" })]), ai, null);
+  assert.deepEqual([cases.a.source, cases.a.language, cases.a.summary], ["live", "Telugu", "Nine people are stuck in Tolichowki."]);
+  assert.ok(cases.a.flags.some((f) => /9 people, the form says 6/.test(f)));
+  assert.ok(cases.a.flags.some((f) => /names Tolichowki, but the pin is/.test(f)));
+});
+
+test("joining two reports keeps one rescue and its extra proof", async (t) => {
+  const { url, admin } = await open(t);
+  const send = (extra: object) => client(url)("reports", { place: "School lane", people: 4, priority: "urgent", phone: "", details: "4 people on the roof", depth: "waist", point: at(17.38, 78.5), ...extra }, 201);
+  const a = (await send({})).id, b = (await send({ point: at(17.3801, 78.5001), details: "Neighbours shouting for a boat from the terrace" })).id;
+  await admin("cases/" + b + "/join", { into: b }, 409);
+  await admin("cases/" + b + "/join", { into: a });
+  await admin("cases/" + b + "/join", { into: a }, 409);
+  const d = await settle(admin, (d) => d.brief?.cases[a]?.reports === 2);
+  assert.match(d.cases.find((c: any) => c.id === b).closed, /^Same rescue as/);
+  assert.equal(d.brief.cases[a].sources, 2);
+  assert.ok(!d.brief.order.includes(b));
+  assert.equal(d.brief.cases[a].maybe.length, 0);
+});
+
+test("demo reports arrive 25 seconds to 2 minutes apart, and every one is based on a recorded flood", async (t) => {
+  assert.deepEqual(GAP_MS, { min: 25_000, max: 120_000 });
+  let value = 0;
+  const { admin, demo } = await open(t, { random: () => value });
+  await admin("demo", { action: "start" });
+  assert.equal((await admin("desk")).cases.length, home.demo.opening);
+  for (const [random, gap] of [[0, 25_000], [0.999999, 120_000], [0.5, 72_500]]) {
+    value = random;
+    const due = demo.nextAt!, count = demo.next;
+    demo.tick(due - 1);
+    assert.equal(demo.next, count);
+    demo.tick(due);
+    assert.equal(demo.next, count + 1);
+    assert.equal(demo.nextAt! - due, gap);
+  }
+  const d = await admin("desk");
+  assert.ok(d.cases.every((c: any) => c.demo && home.floods.some((f) => f.id === c.event)));
+});
+
+test("an approved suggestion sends a demo boat along streets to the people and on to a relief point", async (t) => {
+  const { url, admin, demo } = await open(t);
+  await client(url)("reports", { place: "Real street", people: 2, priority: "urgent", phone: "", details: "Real report", point: at(17.455, 78.667) }, 201);
+  await admin("demo", { action: "start" });
+  const d = await settle(admin, (d) => d.brief?.suggestions.length > 0 && d.brief.order.length === 6);
+  const s = d.brief.suggestions.find((s: any) => d.cases.find((c: any) => c.id === s.caseId).demo);
+  await admin("units/" + s.unitId + "/action", { action: "assign", caseId: s.caseId, seats: s.seats, first: false, reliefId: s.reliefId });
+  let now = Date.now(), onWay = 0;
+  const unit = async () => (await admin("desk")).units.find((u: any) => u.id === s.unitId);
+  for (let i = 0; i < 600; i++) {
+    demo.tick((now += 1000));
+    if (i % 5) continue;
+    const u = await unit();
+    if (u.way?.length > 2) onWay++;
+    if (!u.stops.length && !u.aboard.length) break;
+  }
+  const done = await admin("desk"), c = done.cases.find((c: any) => c.id === s.caseId), shelter = done.landmarks.find((l: any) => l.id === s.reliefId);
+  assert.ok(onWay > 0);
+  assert.equal(c.safe, s.seats);
+  assert.equal(shelter.sheltered, s.seats);
+  assert.ok(metres((await unit()).point, shelter.point) < 5);
+  assert.ok(done.events.some((e: any) => /^Landed/.test(e.text)));
+  await admin("demo", { action: "clear" });
+  const clean = await admin("desk");
+  assert.deepEqual([clean.cases.map((c: any) => c.place), clean.units.length, clean.demo.started], [["Real street"], 0, false]);
+  assert.ok(clean.landmarks.every((l: any) => !l.sheltered && !l.demo));
+  assert.equal((await client(url)("city")).demo, false);
+});
+
+test("the public map says when it includes demo reports", async (t) => {
+  const { url, admin } = await open(t);
+  const person = client(url);
+  assert.equal((await person("flood-map")).demo, undefined);
+  await admin("demo", { action: "start" });
+  assert.equal((await person("flood-map")).demo, true);
+  assert.equal((await person("nearby", at(17.3796, 78.4945))).demo, true);
+  await admin("demo", { action: "stop" });
+  assert.equal((await person("city")).demo, true);
+});
+
+test("streets join up and movement never overshoots the goal", () => {
+  const roads = new Roads();
+  for (const r of home.demo.reports) {
+    const way = roads.path(home.demo.fleet[0], r);
+    assert.ok(way.length > 4, r.place);
+    for (let i = 2; i < way.length - 1; i++) assert.ok(metres(way[i - 1], way[i]) < 1500);
+  }
+  assert.deepEqual(roads.path(at(17.9, 79.5), at(17.91, 79.51)).length, 2);
+  const line = [at(17.38, 78.5), at(17.381, 78.5)];
+  assert.ok(Math.abs(metres(along(line, 50).point, line[0]) - 50) < 0.5);
+  assert.deepEqual(along(line, 9999).rest, [line[1]]);
+});

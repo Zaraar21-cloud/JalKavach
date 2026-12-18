@@ -1,0 +1,94 @@
+{
+  "id": "hyderabad",
+  "name": "Hyderabad",
+  "state": "Telangana",
+  "center": { "lat": 17.3765, "lng": 78.487 },
+  "radiusKm": 45,
+  "localities": [
+    { "id": "moosa-nagar", "name": "Moosa Nagar", "lat": 17.3792, "lng": 78.4951, "aliases": ["Musa Nagar", "Moosanagar"] },
+    { "id": "shankar-nagar", "name": "Shankar Nagar", "lat": 17.3824, "lng": 78.4996, "aliases": ["Shanker Nagar", "Shankarnagar"] },
+    { "id": "chaderghat", "name": "Chaderghat", "lat": 17.382, "lng": 78.4925, "aliases": ["Chadarghat", "Chaderghat bridge", "Chaderghat causeway"] },
+    { "id": "mgbs", "name": "MGBS", "lat": 17.3786, "lng": 78.4838, "aliases": ["Imlibun", "Mahatma Gandhi Bus Station", "Imlibun bus stand"] },
+    { "id": "malakpet", "name": "Malakpet", "lat": 17.3735, "lng": 78.5015, "aliases": ["Old Malakpet"] },
+    { "id": "moosarambagh", "name": "Moosarambagh", "lat": 17.3712, "lng": 78.5145, "aliases": ["Musarambagh", "Moosarambagh bridge"] },
+    { "id": "ambedkar-nagar", "name": "Ambedkar Nagar", "lat": 17.3812, "lng": 78.5172, "aliases": ["Durga Nagar"] },
+    { "id": "golnaka", "name": "Golnaka", "lat": 17.3893, "lng": 78.5076, "aliases": ["Krishna Nagar", "Golnaka Kamela", "Golnaka Lanka"] },
+    { "id": "amberpet", "name": "Amberpet", "lat": 17.392, "lng": 78.5165, "aliases": ["Amberpeta"] },
+    { "id": "afzalgunj", "name": "Afzalgunj", "lat": 17.3735, "lng": 78.4763, "aliases": ["Afzal Gunj"] },
+    { "id": "tolichowki", "name": "Tolichowki", "lat": 17.4003, "lng": 78.4118, "aliases": ["Toli Chowki", "Nadeem Colony"] },
+    { "id": "falaknuma", "name": "Falaknuma", "lat": 17.3336, "lng": 78.4678, "aliases": ["Al Jubail Colony", "Ali Nagar"] },
+    { "id": "hafiz-baba-nagar", "name": "Hafiz Baba Nagar", "lat": 17.3265, "lng": 78.4911, "aliases": ["Hafeez Baba Nagar", "Baba Nagar", "Omer Colony"] },
+    { "id": "gulshan-iqbal", "name": "Gulshan Iqbal Colony", "lat": 17.3381, "lng": 78.4886, "aliases": ["Gulshan-e-Iqbal"] },
+    { "id": "phool-bagh", "name": "Phool Bagh", "lat": 17.3337, "lng": 78.4859, "aliases": ["Phoolbagh", "Uppuguda"] },
+    { "id": "chandrayangutta", "name": "Chandrayangutta", "lat": 17.3247, "lng": 78.4814, "aliases": ["Chandrayan Gutta"] }
+  ],
+  "places": [
+    { "name": "Moosanagar Community Hall No. 2", "kind": "relief", "lat": 17.3769, "lng": 78.4969, "capacity": 150, "note": "Sheltered 150 residents in September 2025. Map position is approximate" },
+    { "name": "Shahzadee Masjid, Shankar Nagar", "kind": "relief", "lat": 17.3806, "lng": 78.5008, "capacity": 500, "note": "Sheltered about 500 residents in September 2025. Map position is approximate" },
+    { "name": "Lanka Government High School", "kind": "relief", "lat": 17.3852, "lng": 78.5143, "capacity": 260, "note": "Took in 66 families in September 2025. Map position is approximate" },
+    { "name": "Krishna Nagar Community Hall", "kind": "relief", "lat": 17.3889, "lng": 78.5061, "capacity": 60, "note": "Sheltered 32 residents in September 2025. Map position is approximate" },
+    { "name": "Gode-ki-Khabar Community Hall", "kind": "relief", "lat": 17.3797, "lng": 78.4668, "capacity": 90, "note": "Sheltered 55 people in September 2025. Map position is approximate" },
+    { "name": "Osmania General Hospital", "kind": "landmark", "lat": 17.37295, "lng": 78.47427 },
+    { "name": "Mahatma Gandhi Bus Station", "kind": "landmark", "lat": 17.3786, "lng": 78.4838 }
+  ],
+  "floods": [
+    { "id": "2020-nadeem", "date": "2020-10-13", "name": "Nadeem Colony, Tolichowki", "lat": 17.3978, "lng": 78.4098, "radius": 620, "what": "Boats moved families out. Much of Tolichowki was still under water a day later.", "source": "https://www.thenewsminute.com/article/heavy-rains-pound-hyderabad-tolichowki-residents-evacuated-after-flooding-homes-135283" },
+    { "id": "2020-jubail", "date": "2020-10-14", "name": "Al Jubail Colony, Falaknuma", "lat": 17.3272, "lng": 78.4715, "radius": 520, "what": "Residents counted over 1,000 flooded houses and two pedal boats.", "source": "https://www.thenewsminute.com/amp/story/telangana/hyderabad-floods-ghmc-does-not-have-enough-boats-rescue-allege-residents-135693" },
+    { "id": "2020-baba-nagar", "date": "2020-10-17", "name": "Hafiz Baba Nagar and Omer Colony", "lat": 17.3262, "lng": 78.4915, "radius": 700, "what": "Water from Gurram Cheruvu reached the first floor of many homes.", "source": "https://www.thenewsminute.com/article/hyderabad-rains-trigger-flash-floods-baba-nagar-area-rescue-teams-spot-135608" },
+    { "id": "2020-gulshan", "date": "2020-10-17", "name": "Gulshan Iqbal Colony and Phool Bagh", "lat": 17.3362, "lng": 78.4874, "radius": 480, "what": "Ground floors flooded and cars went under.", "source": "https://www.thenewsminute.com/article/hyderabad-rains-trigger-flash-floods-baba-nagar-area-rescue-teams-spot-135608" },
+    { "id": "2021-causeway", "date": "2021-09-28", "name": "Moosarambagh bridge and Chaderghat causeway", "lat": 17.3795, "lng": 78.5163, "radius": 320, "what": "Both were closed to traffic. At least 40 families moved to camps.", "source": "https://www.thenewsminute.com/article/musi-river-hyderabad-remains-flooded-alert-continues-155900" },
+    { "id": "2025-mgbs", "date": "2025-09-26", "name": "Mahatma Gandhi Bus Station", "lat": 17.3788, "lng": 78.4842, "radius": 330, "what": "The Musi entered the bus station and stranded passengers at night.", "source": "https://telanganatoday.com/watch-mgbs-flooded-as-musi-swells-passengers-stranded-in-hyderabad" },
+    { "id": "2025-moosa", "date": "2025-09-26", "name": "Moosa Nagar, Chaderghat", "lat": 17.3797, "lng": 78.4947, "radius": 420, "what": "Water entered homes within 15 minutes. 150 people moved to the community hall.", "source": "https://www.siasat.com/hyderabad-rains-sudden-release-floods-musi-banks-locals-caught-off-guard-3276812/amp/" },
+    { "id": "2025-shankar", "date": "2025-09-26", "name": "Shankar Nagar, Malakpet", "lat": 17.3831, "lng": 78.4996, "radius": 380, "what": "About 500 residents moved to Shahzadee Masjid.", "source": "https://telanganatoday.com/hyderabad-over-1200-families-evacuated-after-river-musi-flooding-rescue-operations-in-progress" },
+    { "id": "2025-durga", "date": "2025-09-27", "name": "Durga Nagar and Ambedkar Nagar", "lat": 17.3807, "lng": 78.5172, "radius": 400, "what": "66 families went to Lanka Government High School.", "source": "https://telanganatoday.com/hyderabad-over-1200-families-evacuated-after-river-musi-flooding-rescue-operations-in-progress" },
+    { "id": "2025-krishna", "date": "2025-09-27", "name": "Krishna Nagar, Golnaka", "lat": 17.3869, "lng": 78.5069, "radius": 300, "what": "32 residents moved to the community hall.", "source": "https://telanganatoday.com/hyderabad-over-1200-families-evacuated-after-river-musi-flooding-rescue-operations-in-progress" }
+  ],
+  "demo": {
+    "places": [
+      { "name": "Flood control room", "kind": "office", "lat": 17.3856, "lng": 78.4881, "note": "Demo location" },
+      { "name": "Tolichowki relief point", "kind": "relief", "lat": 17.4021, "lng": 78.4163, "capacity": 180, "note": "Chosen for the demo. Not an official shelter" },
+      { "name": "Falaknuma relief point", "kind": "relief", "lat": 17.3351, "lng": 78.4739, "capacity": 220, "note": "Chosen for the demo. Not an official shelter" },
+      { "name": "Chandrayangutta relief point", "kind": "relief", "lat": 17.3214, "lng": 78.4838, "capacity": 200, "note": "Chosen for the demo. Not an official shelter" }
+    ],
+    "fleet": [
+      { "name": "Boat 1", "kind": "boat", "capacity": 8, "lat": 17.3838, "lng": 78.4903 },
+      { "name": "Boat 2", "kind": "boat", "capacity": 8, "lat": 17.3766, "lng": 78.5032 },
+      { "name": "Boat 3", "kind": "boat", "capacity": 10, "lat": 17.3874, "lng": 78.5118 },
+      { "name": "Boat 4", "kind": "boat", "capacity": 8, "lat": 17.3352, "lng": 78.4766 },
+      { "name": "Boat 5", "kind": "boat", "capacity": 12, "lat": 17.3229, "lng": 78.4852 },
+      { "name": "Boat 6", "kind": "boat", "capacity": 8, "lat": 17.4012, "lng": 78.4149 },
+      { "name": "Team 1", "kind": "team", "capacity": 14, "lat": 17.3752, "lng": 78.4822 },
+      { "name": "Team 2", "kind": "team", "capacity": 14, "lat": 17.3402, "lng": 78.4831 }
+    ],
+    "opening": 5,
+    "reports": [
+      { "event": "2025-moosa", "from": "a1", "place": "Moosa Nagar, behind the school", "lat": 17.3796, "lng": 78.4945, "people": 6, "depth": "waist", "priority": "urgent", "text": "Paani 15 minute mein ghar ke andar aa gaya. Hum 6 log chhat par hain, do bachche bhi hain. Boat bhejo." },
+      { "event": "2025-mgbs", "from": "a2", "place": "MGBS platform 40", "lat": 17.3789, "lng": 78.4846, "people": 14, "depth": "knee", "priority": "standard", "text": "Around 14 passengers are stuck on the platform at MGBS. Water is knee deep and the buses have stopped." },
+      { "event": "2020-baba-nagar", "from": "a3", "place": "Hafiz Baba Nagar C Block", "lat": 17.3259, "lng": 78.4921, "people": 9, "depth": "chest", "priority": "critical", "text": "Ground floor is fully under water. 9 of us are on the first floor with my mother who cannot walk. Please send a boat." },
+      { "event": "2020-nadeem", "from": "a4", "place": "Nadeem Colony lane 3", "lat": 17.3975, "lng": 78.4101, "people": 8, "depth": "chest", "priority": "urgent", "text": "नदीम कॉलोनी में पानी सीने तक आ गया है। हम आठ लोग पहली मंज़िल पर फँसे हैं।" },
+      { "event": "2025-durga", "from": "a5", "place": "Ambedkar Nagar near the bridge", "lat": 17.3806, "lng": 78.5169, "people": 5, "depth": "waist", "priority": "urgent", "text": "మూసారాంబాగ్ బ్రిడ్జి దగ్గర ఇంట్లోకి నీళ్లు వచ్చేశాయి. మేము ఐదుగురం మిద్దె మీద ఉన్నాం." },
+
+      { "event": "2025-moosa", "from": "b1", "place": "Moosa Nagar school lane", "lat": 17.3798, "lng": 78.4949, "people": 6, "depth": "waist", "priority": "urgent", "text": "I can see a family of 6 on a roof behind the Moosa Nagar school, two small children with them. Water is waist high." },
+      { "event": "2020-jubail", "from": "b2", "place": "Al Jubail Colony, road 2", "lat": 17.327, "lng": 78.4718, "people": 7, "depth": "chest", "priority": "critical", "text": "Al Jubail Colony mein pani bahut upar hai, 7 log phase hain, ek aurat pregnant hai. Jaldi aaiye." },
+      { "event": "2025-moosa", "from": "r1", "place": "Chaderghat", "lat": 17.3815, "lng": 78.4921, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
+      { "event": "2025-shankar", "from": "b3", "place": "Shankar Nagar main lane", "lat": 17.3829, "lng": 78.4993, "people": 11, "depth": "waist", "priority": "urgent", "text": "11 people including old parents are waiting on our terrace in Shankar Nagar. Water is up to the waist and still rising." },
+      { "event": "2020-gulshan", "from": "b4", "place": "Gulshan Iqbal Colony", "lat": 17.3379, "lng": 78.4889, "people": 0, "depth": "waist", "priority": "standard", "text": "Cars are floating in our street. Nobody is stuck here but do not let vehicles in." },
+      { "event": "2025-moosa", "from": "r2", "place": "Chaderghat", "lat": 17.3817, "lng": 78.4924, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
+      { "event": "2025-krishna", "from": "b5", "place": "Krishna Nagar, Golnaka", "lat": 17.3867, "lng": 78.5067, "people": 4, "depth": "knee", "priority": "standard", "text": "Krishna Nagar lo neellu intloki vachayi. Maa amma ki dialysis undi, 4 mandi unnamu. Tvaraga randi." },
+      { "event": "2020-baba-nagar", "from": "b6", "place": "Omer Colony mosque", "lat": 17.3281, "lng": 78.4896, "people": 16, "depth": "waist", "priority": "urgent", "text": "16 people are sheltering on the mosque steps in Omer Colony. Water came from Gurram Cheruvu side. Some have no food since night." },
+      { "event": "2025-moosa", "from": "r3", "place": "Chaderghat bridge", "lat": 17.3813, "lng": 78.4926, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
+      { "event": "2020-nadeem", "from": "c1", "place": "Nadeem Colony lane 3", "lat": 17.3977, "lng": 78.4099, "people": 8, "depth": "chest", "priority": "critical", "text": "My in-laws are stuck on the first floor in Nadeem Colony lane 3, 8 people. No boat has come. Water is chest deep." },
+      { "event": "2025-durga", "from": "c2", "place": "Durga Nagar", "lat": 17.3813, "lng": 78.5179, "people": 12, "depth": "waist", "priority": "urgent", "text": "Durga Nagar mein 3 parivaar, 12 log, school ki upari manzil par hain. Neeche kamar tak paani hai." },
+      { "event": "2025-shankar", "from": "c3", "place": "Shankar Nagar main lane", "lat": 17.383, "lng": 78.4995, "people": 0, "depth": "ankle", "priority": "standard", "text": "Water has gone down in Shankar Nagar and everyone is safe now. No need of boats." },
+      { "event": "2020-jubail", "from": "c4", "place": "Ali Nagar, Falaknuma", "lat": 17.3292, "lng": 78.4701, "people": 5, "depth": "waist", "priority": "urgent", "text": "Only one pedal boat came to Ali Nagar. 5 people including my grandfather are still here on the first floor." },
+      { "event": "2025-mgbs", "from": "c5", "place": "Imlibun bus stand gate", "lat": 17.3781, "lng": 78.4835, "people": 3, "depth": "waist", "priority": "urgent", "text": "Teen log bus ki chhat par hain Imlibun gate ke paas. Paani kamar tak hai aur bahaav tez hai." },
+      { "event": "2020-baba-nagar", "from": "c6", "place": "Hafiz Baba Nagar C Block", "lat": 17.3257, "lng": 78.4919, "people": 12, "depth": "chest", "priority": "critical", "text": "C Block Hafiz Baba Nagar, I count 12 people in that house now, not 9. An old woman needs to be carried." },
+      { "event": "2021-causeway", "from": "c7", "place": "Moosarambagh bridge", "lat": 17.3797, "lng": 78.5161, "people": 0, "depth": "knee", "priority": "standard", "text": "Moosarambagh bridge is under water. Police have closed it. Please tell people not to cross." },
+      { "event": "2020-gulshan", "from": "d1", "place": "Phool Bagh", "lat": 17.3339, "lng": 78.4861, "people": 6, "depth": "waist", "priority": "urgent", "text": "फूल बाग में हमारे घर में पानी भर गया है। छह लोग हैं, एक छोटा बच्चा बीमार है।" },
+      { "event": "2025-krishna", "from": "d2", "place": "Golnaka Kamela", "lat": 17.3875, "lng": 78.5081, "people": 9, "depth": "waist", "priority": "urgent", "text": "గోల్నాకలో తొమ్మిది మంది చిక్కుకున్నారు. నీళ్లు నడుము వరకు ఉన్నాయి. పడవ పంపండి." },
+      { "event": "2025-moosa", "from": "d3", "place": "Moosa Nagar riverside", "lat": 17.3803, "lng": 78.4958, "people": 10, "depth": "chest", "priority": "critical", "text": "10 people on the riverside lane of Moosa Nagar, the wall behind us has cracked. Water is at chest level." },
+      { "event": "2020-nadeem", "from": "d4", "place": "Nadeem Colony park side", "lat": 17.3986, "lng": 78.4087, "people": 4, "depth": "waist", "priority": "standard", "text": "4 of us have moved to the second floor near the park in Nadeem Colony. We are okay for now but have no drinking water." },
+      { "event": "2020-baba-nagar", "from": "d5", "place": "Hafiz Baba Nagar, near the tank", "lat": 17.3243, "lng": 78.4902, "people": 8, "depth": "chest", "priority": "critical", "text": "8 log chhat par hain Gurram Cheruvu ke paas. Paani pehli manzil tak aa raha hai. Bachche ro rahe hain." }
+    ]
+  }
+}
