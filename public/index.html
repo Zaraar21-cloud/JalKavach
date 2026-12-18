@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NeeruSignal — Simulation | Flood Officer Console</title>
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="console-shell">
+      <header class="topbar" role="banner">
+        <div class="brand-group">
+          <h1 class="brand-title">NeeruSignal</h1>
+          <span class="sim-badge" title="All reports, maps and actions in this console are simulated">Simulation</span>
+          <span id="fixture-banner" class="fixture-banner" hidden>Fixture preview (backend disconnected)</span>
+        </div>
+
+        <div class="clock-controls" aria-label="Simulation replay controls">
+          <div class="clock-wrap">
+            <span class="meta-label">Sim time</span>
+            <time id="clock" class="clock-value" aria-live="polite">00:00</time>
+          </div>
+          <div class="btn-group">
+            <button id="btn-start" type="button" class="btn btn-primary">Start</button>
+            <button id="btn-pause" type="button" class="btn">Pause</button>
+            <button id="btn-reset" type="button" class="btn btn-quiet">Reset</button>
+          </div>
+        </div>
+
+        <div class="status-cluster">
+          <span id="resources-free" class="resources-pill">Resources: —</span>
+          <span id="ai-status" class="ai-status" role="status" aria-live="polite">Gemini: 0 live, 0 cached, 0 fallback, model —</span>
+        </div>
+      </header>
+
+      <div id="action-banner" class="action-banner" role="alert" hidden></div>
+
+      <main class="desk-grid" aria-label="Officer triage workspace">
+        <section class="pane pane-feed" aria-labelledby="feed-heading">
+          <div class="pane-head">
+            <h2 id="feed-heading">Report feed</h2>
+            <span id="feed-count" class="pane-count">0 reports</span>
+          </div>
+          <div id="feed" class="feed-list" role="list" aria-label="Incoming citizen reports"></div>
+        </section>
+
+        <section class="pane pane-map" aria-labelledby="map-heading">
+          <div class="pane-head">
+            <h2 id="map-heading">Situation map</h2>
+            <div id="map-legend" class="map-legend" aria-label="Incident band legend">
+              <span class="legend-item"><span class="swatch swatch-critical"></span>Critical</span>
+              <span class="legend-item"><span class="swatch swatch-high"></span>High</span>
+              <span class="legend-item"><span class="swatch swatch-moderate"></span>Moderate</span>
+              <span class="legend-item"><span class="swatch swatch-closed"></span>Closed</span>
+            </div>
+          </div>
+
+          <div class="map-stage">
+            <div id="map" class="map-canvas" role="region" aria-label="Musi River flood situation map"></div>
+          </div>
+
+          <div id="gauge-strip" class="gauge-strip" aria-label="Zone river gauges"></div>
+
+          <section class="unplaced-tray" aria-labelledby="unplaced-heading">
+            <div class="tray-head">
+              <h3 id="unplaced-heading">Needs location</h3>
+              <span id="unplaced-count" class="pane-count">0 unplaced</span>
+            </div>
+            <div id="unplaced" class="unplaced-list" aria-live="polite"></div>
+          </section>
+        </section>
+
+        <section class="pane pane-decisions" aria-labelledby="decisions-heading">
+          <div class="pane-head">
+            <h2 id="decisions-heading">Decisions</h2>
+            <span id="coverage-summary" class="pane-count">Zones: —</span>
+          </div>
+          <div id="decisions" class="decisions-scroll" aria-live="polite"></div>
+        </section>
+      </main>
+
+      <section class="drawer" aria-label="Audit and evidence inspector">
+        <div class="tab-bar" role="tablist" aria-label="Inspector views">
+          <button
+            id="tab-btn-evidence"
+            type="button"
+            role="tab"
+            class="tab-btn is-active"
+            aria-selected="true"
+            aria-controls="tab-evidence"
+            data-tab="evidence"
+          >
+            Incident evidence
+          </button>
+          <button
+            id="tab-btn-changes"
+            type="button"
+            role="tab"
+            class="tab-btn"
+            aria-selected="false"
+            aria-controls="tab-changes"
+            data-tab="changes"
+          >
+            Proposal changes
+          </button>
+          <button
+            id="tab-btn-resources"
+            type="button"
+            role="tab"
+            class="tab-btn"
+            aria-selected="false"
+            aria-controls="tab-resources"
+            data-tab="resources"
+          >
+            Resource status
+          </button>
+          <button
+            id="tab-btn-audit"
+            type="button"
+            role="tab"
+            class="tab-btn"
+            aria-selected="false"
+            aria-controls="tab-audit"
+            data-tab="audit"
+          >
+            Audit log
+          </button>
+        </div>
+
+        <div class="tab-panels">
+          <div id="tab-evidence" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-evidence"></div>
+          <div id="tab-changes" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-changes" hidden></div>
+          <div id="tab-resources" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-resources" hidden></div>
+          <div id="tab-audit" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-audit" hidden></div>
+        </div>
+      </section>
+
+      <footer class="composer" aria-label="Add simulated report">
+        <form id="new-report-form" class="composer-form">
+          <div class="composer-field">
+            <label for="new-report-text" class="composer-label">
+              Add a simulated report (Telugu, Hindi, English or mixed)
+            </label>
+            <textarea
+              id="new-report-text"
+              class="composer-input"
+              rows="2"
+              maxlength="500"
+              placeholder="Example: Moosarambagh lane 4 lo neellu intloki vachesayi, 12 people on terrace, chest high."
+            ></textarea>
+          </div>
+          <div class="composer-side">
+            <div class="channel-group">
+              <label for="new-report-channel" class="meta-label">Channel</label>
+              <select id="new-report-channel" class="select-input">
+                <option value="whatsapp">WhatsApp</option>
+                <option value="call">Call</option>
+                <option value="sms">SMS</option>
+                <option value="app">App</option>
+                <option value="social">Social</option>
+                <option value="field">Field</option>
+              </select>
+            </div>
+            <button id="btn-send" type="submit" class="btn btn-primary">Send report</button>
+            <span id="typed-left" class="typed-left">Simulated input</span>
+          </div>
+        </form>
+      </footer>
+    </div>
+
+    <script src="/vendor/leaflet/leaflet.js"></script>
+    <script>
+      window.addEventListener(
+        "error",
+        (event) => {
+          const target = event.target;
+          if (target && target.tagName === "SCRIPT" && target.id === "app-entry") {
+            import("./views.js").then((views) => {
+              const previewActions = views.createFixtureActions((nextState) => {
+                views.render(nextState, previewActions);
+              });
+              views.render(previewActions.getState(), previewActions);
+            });
+          }
+        },
+        true
+      );
+    </script>
+    <script id="app-entry" type="module" src="./app.js"></script>
+  </body>
+</html>
