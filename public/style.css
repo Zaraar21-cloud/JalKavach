@@ -147,7 +147,7 @@ small {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 76px;
+  height: 66px;
   flex: none;
   padding: 0 32px;
   background: white;
@@ -161,33 +161,9 @@ small {
   font-weight: 790;
   gap: 10px;
 }
-#roles {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-}
-#roles a {
-  padding: 0 17px;
-  border-radius: 12px;
-  height: 44px;
-  font-weight: 620;
-  color: #526578;
-  font-size: 15px;
-}
-#roles a:hover,
 .filters button:hover,
 #nav button:hover {
   background: var(--subtle);
-}
-#roles a[aria-current] {
-  background: var(--tint);
-  color: #0b52af;
-}
-#roles a[aria-current] svg {
-  color: var(--blue);
 }
 .emergency {
   color: #ae3219;
@@ -200,7 +176,7 @@ small {
 }
 main {
   display: grid;
-  grid-template-columns: clamp(400px, 33vw, 480px) 1fr;
+  grid-template-columns: clamp(345px, 27vw, 392px) 1fr;
   flex: 1;
   min-height: 0;
 }
@@ -309,7 +285,6 @@ form,
 .sync,
 .totals,
 .totals > div,
-.city,
 .key,
 .pinchoice,
 .manifest,
@@ -721,47 +696,31 @@ form > .position {
 #map {
   z-index: 0;
 }
-#scope,
 #controls,
 #legend,
-#pinbar,
-#extra,
-.osm {
+#pinbar {
   position: absolute;
   z-index: 2;
 }
-#scope {
-  top: 22px;
-  left: 22px;
-  right: 20px;
-  pointer-events: none;
-}
-.totals,
-.city,
 .toolgroup,
 .key,
 .pinchoice,
-.tileNote,
 .alert {
   background: white;
   box-shadow: var(--shadow);
   border-radius: 13px;
   width: fit-content;
 }
-.city,
 .totals {
   font-weight: 690;
   letter-spacing: -0.01em;
   padding: 14px 17px;
   gap: 10px;
 }
-.city .i,
 .totals .i {
   color: var(--blue);
 }
-.city small {
-  font-weight: 500;
-}
+
 .totals {
   font-size: 14px;
   gap: 14px;
@@ -824,25 +783,6 @@ form > .position {
 .key i {
   border-top: 3px dashed #1056b9;
   margin-left: 5px;
-}
-.osm {
-  font-size: 11px;
-  bottom: 0;
-  right: 0;
-  background: #ffffffdb;
-  padding: 2px 6px;
-}
-#extra {
-  top: 92px;
-  left: 20px;
-  max-width: calc(100% - 40px);
-}
-.tileNote {
-  padding: 8px 14px;
-  font-size: 14px;
-}
-.tileNote button {
-  display: flex;
 }
 #pinbar {
   left: 50%;
@@ -1028,51 +968,312 @@ form > .position {
     0 0 0 13px #1b6fd52e,
     0 2px 7px #15355259;
 }
+
+#workspace {
+  margin-right: auto;
+  margin-left: 20px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 660;
+}
+#workspace:empty,
+#scope:empty {
+  display: none;
+}
+#scope {
+  background: #f5f9fc;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+#scope > .sync {
+  padding: 10px 20px;
+}
+#scope .totals {
+  box-shadow: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: transparent;
+  gap: 7px 10px;
+  padding: 14px 20px;
+  font-size: 14px;
+}
+.totals .sync {
+  grid-column: 1/-1;
+}
+#atlas.wide {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+.heat-surface {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.marker {
+  z-index: 2;
+}
+.blocklabel,
+.campusname {
+  font-size: 13px;
+  color: #334f65;
+  background: #ffffffed;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 660;
+  box-shadow: 0 1px 5px #183d6014;
+  white-space: nowrap;
+}
+.roadname {
+  transform-origin: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  background: transparent;
+  text-shadow:
+    0 1px white,
+    1px 0 white,
+    -1px 0 white,
+    0 -1px white;
+  box-shadow: none;
+  writing-mode: vertical-rl;
+}
+#layers,
+#region,
+#area-info,
+.credits {
+  position: absolute;
+  z-index: 3;
+}
+#layers,
+#region {
+  top: 20px;
+}
+#region,
+#area-info {
+  left: 20px;
+}
+#layers,
+.credits {
+  right: 20px;
+}
+#area-info,
+.credits {
+  bottom: 18px;
+}
+#controls {
+  bottom: 62px;
+}
+#legend {
+  bottom: 70px;
+}
+#layers:has([open]),
+#region[open],
+.credits[open] {
+  z-index: 6;
+}
+#atlas details {
+  background: #fff;
+  border-radius: 13px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+#atlas summary {
+  min-height: 46px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 15px;
+  font-size: 15px;
+  font-weight: 660;
+  list-style: none;
+}
+#atlas summary::-webkit-details-marker {
+  display: none;
+}
+#atlas summary:hover,
+.area-option:hover,
+.layers-body button:hover {
+  background: #f1f6fc;
+}
+#atlas summary > .i:first-child {
+  color: var(--blue);
+}
+#atlas summary > .i:last-child {
+  color: var(--muted);
+}
+#atlas details[open] summary > .i:last-child {
+  transform: rotate(180deg);
+}
+#atlas summary.layer-on {
+  color: var(--blue-dark);
+}
+#atlas summary.layer-on .i-heat {
+  color: #da4b14;
+}
+.area-option {
+  width: 100%;
+  display: flex;
+  border-radius: 0;
+  justify-content: flex-start;
+  font-size: 14px;
+  font-weight: 570;
+  padding-inline: 18px;
+}
+#region[open] {
+  width: 216px;
+}
+#region[open] summary,
+.layers-menu[open] summary {
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--line);
+}
+#region[open] summary .i-down,
+.layers-menu[open] .i-down {
+  margin-left: auto;
+}
+.layers-body {
+  width: min(295px, calc(100vw - 24px));
+  padding: 10px;
+  display: grid;
+  gap: 3px;
+  max-height: calc(100dvh - 175px);
+  overflow: auto;
+}
+.layers-body strong,
+.layers-body small {
+  padding: 6px;
+}
+.layers-body strong {
+  font-size: 14px;
+}
+.layers-body button {
+  font-weight: 570;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.layers-body button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--blue-dark);
+}
+.layers-body .see-areas {
+  color: var(--blue);
+  justify-content: center;
+}
+.heat-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 38px;
+  background: white;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  color: var(--ink);
+  max-width: calc(100vw - 96px);
+  font-weight: 570;
+}
+.heat-key i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.heat-key span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#atlas .credits {
+  border-radius: 18px;
+  background: #fffffff5;
+  font-size: 12px;
+  white-space: nowrap;
+  width: max-content;
+}
+#atlas .credits summary {
+  min-height: 32px;
+  min-width: 32px;
+  float: right;
+  padding: 0 9px;
+  color: var(--muted);
+  font:
+    italic bold 17px/1 Georgia,
+    serif;
+}
+.credits a {
+  display: inline-flex;
+  min-height: 32px;
+  padding: 0 6px 0 13px;
+}
+.credits a:hover {
+  text-decoration: underline;
+}
+#atlas:has(.credits[open]) #area-info {
+  bottom: 62px;
+}
+#atlas:has(.credits[open]) #legend {
+  bottom: 114px;
+}
+#atlas.picking #layers,
+#atlas.picking #legend,
+#atlas.picking #area-info,
+.picking #controls button:first-child {
+  display: none;
+}
+#atlas.wide #pinbar {
+  bottom: 36px;
+}
+#content .scene:first-child {
+  height: clamp(133px, 20vh, 189px);
+}
+#content .scene canvas {
+  width: min(58%, 216px);
+}
+#content > .position {
+  padding-block: 16px;
+}
+#content > .link {
+  align-self: center;
+}
+#content {
+  --g: clamp(20px, 2vw, 28px);
+  gap: 16px;
+}
+.sos {
+  background: #cf3d12;
+}
+#content > .disclaimer {
+  padding-top: 0;
+}
+#content > h1 {
+  font-size: clamp(26px, 2.2vw, 32px);
+}
 @media (max-width: 1030px) {
-  #roles a {
-    padding: 0 11px;
-  }
   #top {
-    padding: 0 22px;
-  }
-  .totals {
-    gap: 9px;
-    padding: 10px;
-    font-size: 13px;
+    padding: 0 20px;
   }
 }
 @media (max-width: 820px) {
   #top {
-    height: 64px;
-    padding: 0 18px;
+    height: 58px;
+    padding: 0 16px;
   }
   .brand {
     font-size: 22px;
-    gap: 6px;
+    gap: 7px;
   }
   .brand img {
-    width: 33px;
-    height: 35px;
+    width: 32px;
+    height: 34px;
   }
-  #roles {
-    position: fixed;
-    top: auto;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    transform: none;
-    background: white;
-    border-top: 1px solid var(--line);
-    padding: 4px 7px max(5px, env(safe-area-inset-bottom));
-  }
-  #roles a {
-    flex: 1;
-    height: 50px;
-    flex-direction: column;
-    gap: 2px;
-    font-size: 12px;
-    justify-content: center;
-    padding: 0 4px;
+  #workspace {
+    font-size: 13px;
+    margin-left: 14px;
   }
   .emergency {
     font-size: 14px;
@@ -1080,71 +1281,119 @@ form > .position {
   }
   main {
     grid-template-columns: 100%;
-    grid-template-rows: minmax(150px, 35%) 1fr;
-    padding-bottom: calc(55px + max(5px, env(safe-area-inset-bottom)));
+    grid-template-rows: minmax(215px, 54%) 1fr;
   }
   #panel {
     grid-column: 1;
     grid-row: 2;
-    border-radius: 20px 20px 0 0;
+    border-radius: 22px 22px 0 0;
     margin-top: -15px;
     overflow: hidden;
-    box-shadow: 0 -4px 20px #1537530c;
+    box-shadow: 0 -3px 18px #15375310;
+    padding-bottom: env(safe-area-inset-bottom);
   }
   #content {
     --g: 20px;
-    gap: 14px;
-    padding: 21px var(--g) 24px;
+    gap: 10px;
+    padding: 16px var(--g) 16px;
+  }
+  body[data-role="resident"] #content > .position {
+    padding-block: 8px;
+  }
+  body[data-role="resident"] #content > .link {
+    min-height: 34px;
+  }
+  #atlas:not(.wide) #legend .key {
+    display: none;
   }
   #content > .scene:first-child {
     display: none;
   }
   #content > h1 + p {
     font-size: 14px;
-    margin-top: -7px;
+    margin-top: -4px;
+  }
+  #content > h1 {
+    font-size: 24px;
   }
   #atlas {
     grid-column: 1;
     grid-row: 1;
   }
   #nav {
-    padding: 5px 12px 0;
+    padding: 4px 8px 0;
   }
   #nav button {
     padding: 5px;
-    gap: 2px;
-    font-size: 12px;
+    gap: 4px;
+    font-size: 13px;
     flex-direction: row;
   }
   #nav .i {
     width: 17px;
   }
-  #scope {
-    top: 10px;
-    left: 12px;
-    right: 12px;
+  #scope .totals {
+    display: flex;
+    justify-content: space-between;
+    gap: 3px;
+    font-size: 12px;
+    padding: 9px 12px;
   }
-  .city {
-    padding: 9px 11px;
-    font-size: 14px;
-    gap: 6px;
-  }
-  .city small {
+  #scope .totals .sync,
+  #scope .rescue-total {
     display: none;
   }
+  #scope .totals .i {
+    width: 15px;
+  }
+  #scope > .sync {
+    padding: 6px 20px;
+  }
+  #layers,
+  #region {
+    top: 11px;
+  }
+  #region,
+  #area-info {
+    left: 12px;
+  }
+  #layers,
+  .credits,
   #controls {
-    bottom: 37px;
     right: 12px;
+  }
+  #area-info,
+  .credits {
+    bottom: 28px;
+  }
+  #atlas summary {
+    min-height: 42px;
+    font-size: 14px;
+    padding-inline: 11px;
+    gap: 6px;
+  }
+  .layers-body {
+    max-height: calc(54dvh - 116px);
+  }
+  #atlas.wide .layers-body {
+    max-height: calc(100dvh - 100px);
+  }
+  #atlas:has(.credits[open]) #area-info {
+    bottom: 68px;
+  }
+  #controls {
+    bottom: 72px;
   }
   .toolgroup button {
     min-height: 40px;
     width: 40px;
   }
   #legend {
-    left: 10px;
-    bottom: 31px;
+    left: 12px;
+    bottom: 76px;
   }
-  .key {
+  .key,
+  .alert {
     font-size: 11px;
     padding: 7px;
   }
@@ -1152,27 +1401,19 @@ form > .position {
   .key b {
     width: 14px;
   }
-  .totals {
-    gap: 6px 10px;
-    padding: 9px;
+  .heat-key {
     font-size: 12px;
+    gap: 7px;
+    min-height: 35px;
+    padding: 6px 10px;
+    max-width: calc(100vw - 78px);
   }
-  .totals .sync,
-  .totals .rescue-total {
-    display: none;
+  .heat-key i {
+    width: 9px;
+    height: 9px;
   }
-  .totals .i {
-    width: 15px;
-  }
-  .totals > div {
-    gap: 3px;
-  }
-  .osm {
-    bottom: 15px;
-    font-size: 10px;
-  }
-  .position {
-    padding-block: 12px;
+  #content .position {
+    padding-block: 11px;
     gap: 10px;
   }
   .position > div:first-child {
@@ -1184,40 +1425,76 @@ form > .position {
     min-height: 48px;
   }
   #toast {
-    bottom: 78px;
+    bottom: 22px;
   }
   #atlas.picking {
     position: fixed;
     z-index: 10;
     inset: 0;
   }
-  .picking .osm {
-    bottom: 0;
+  #atlas.picking #controls {
+    bottom: 160px;
   }
-  .picking #legend {
+  #atlas.picking .credits {
+    bottom: 4px;
+  }
+  #atlas.picking #pinbar {
+    bottom: 42px;
+  }
+  main:has(#content form) {
+    grid-template-rows: minmax(185px, 38%) 1fr;
+  }
+  main:has(#content form) .layers-body {
+    max-height: calc(38dvh - 117px);
+  }
+  main:has(#content form) #controls {
+    bottom: 67px;
+  }
+  main:has(#content form) .toolgroup button:is(:nth-child(2), :nth-child(3)) {
     display: none;
   }
-  .picking #controls {
-    bottom: 154px;
+  main:has(#content form) #atlas:is(.wide, .picking) .toolgroup button:is(:nth-child(2), :nth-child(3)) {
+    display: flex;
   }
-  #extra {
-    top: 55px;
-    left: 10px;
-    max-width: calc(100% - 68px);
+  main:has(#content form) #atlas.picking #controls {
+    bottom: 155px;
   }
-  .tileNote {
+  #atlas.wide .layers-menu .layers-body {
+    max-height: calc(100dvh - 120px);
+  }
+  .disclaimer {
+    margin-top: 0;
     font-size: 12px;
-    padding: 6px 9px;
-  }
-  .tileNote button {
-    min-height: 27px;
-    font-size: 13px;
   }
 }
-@media (max-height: 600px) and (max-width: 820px) {
-  main {
+@media (max-width: 360px) {
+  #top {
+    padding-inline: 12px;
+  }
+  #workspace {
+    display: none;
+  }
+  #content {
+    --g: 15px;
+  }
+  #nav button {
+    font-size: 12px;
+  }
+  #atlas summary {
+    font-size: 13px;
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  .heat-key {
+    gap: 6px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 610px) and (min-width: 550px) and (max-width: 900px) {
+  main,
+  main:has(#content form) {
     grid-template-rows: 100%;
-    grid-template-columns: 38% 62%;
+    grid-template-columns: 50% 50%;
   }
   #atlas {
     grid-column: 1;
@@ -1229,43 +1506,30 @@ form > .position {
     margin: 0;
     border-radius: 0;
   }
-  #roles a {
-    height: 39px;
-    flex-direction: row;
-  }
   #top {
-    height: 50px;
+    height: 48px;
   }
-  #legend,
-  .totals {
+  #legend {
     display: none;
   }
-  .osm {
-    bottom: 0;
+  #atlas summary {
+    font-size: 12px;
+    padding-inline: 7px;
+  }
+  .layers-menu .layers-body,
+  main:has(#content form) .layers-body {
+    max-height: calc(100dvh - 140px);
   }
 }
-@media (max-width: 480px) and (max-height: 650px) {
-  main {
-    grid-template-columns: 100%;
-    grid-template-rows: 120px 1fr;
+@media (max-height: 640px) {
+  #atlas:not(.wide, .picking) .toolgroup button:is(:nth-child(2), :nth-child(3)) {
+    display: none;
   }
-  #panel {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  #controls {
-    bottom: 25px;
-  }
-  .toolgroup {
-    display: flex;
-  }
-  .toolgroup button + button {
-    border: 0;
-  }
-  #scope {
+  #atlas:not(.wide, .picking) #legend {
     display: none;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,

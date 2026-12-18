@@ -2,7 +2,7 @@
 
 ## Platform
 
-Responsive web application for residents, boat and ground team operators, and administrators. The local map centres on Hyderabad's Musi River corridor. All roles communicate through the same server.
+The resident page opens at the root. Ground and boat crews open /operator. Administrators open /admin. All three pages share the same server. The map starts at Sreenidhi Institute with a Musi River view and regional overview available.
 
 ## Goals
 

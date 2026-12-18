@@ -1,4 +1,5 @@
 import { h, icon, mount } from "./dom.js";
+import { floodControls } from "./flood-map.js";
 import { createMap } from "./map.js";
 import { vessel } from "./vessel.js";
 
@@ -110,23 +111,7 @@ export async function start(api) {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $("toast").classList.remove("show"), 4800);
   }
-  const workspaces = [
-    ["resident", "Resident", "house"],
-    ["operator", "Operator", "boat"],
-    ["admin", "Administrator", "shield"],
-  ];
-  $("roles").replaceChildren(
-    ...workspaces.map(([key, label, i]) =>
-      h(
-        "a",
-        { href: key === "resident" ? "/" : "/" + key, "aria-current": role === key ? "page" : false },
-        icon(i, 19),
-        label,
-      ),
-    ),
-  );
-  document.title = workspaces.find((w) => w[0] === role)[1] + " · JalKavach";
-  document.body.dataset.role = role;
+
   const stopGps = () => {
     if (watch !== null) navigator.geolocation.clearWatch(watch);
     watch = null;
@@ -155,6 +140,7 @@ export async function start(api) {
     render(true);
   }
   function go(next = "", id = "", nextTab = tab) {
+    setWide(false);
     clearPick();
     if (!resident) {
       locateId++;
@@ -215,6 +201,7 @@ export async function start(api) {
         access = {};
       }
       await refresh();
+      if (path === "reports" || path.startsWith("cases/")) void refreshHeat();
       if (done) done(result);
     } catch (e) {
       if (e.status === 401 && api.token) {
@@ -250,31 +237,64 @@ export async function start(api) {
       }
       go(type, id, type === "case" ? "requests" : "fleet");
     },
-    mode: (mode, available) => {
-      $("extra").replaceChildren(
-        ...(mode === "outside"
-          ? [
-              div(
-                "tileNote",
-                "Outside the local map.",
-                available
-                  ? button("Load OpenStreetMap tiles", "layers", () => map.tiles(), "link")
-                  : h("span", {}, " Coordinates still work."),
-              ),
-            ]
-          : []),
-      );
-      if (mode === "unavailable") notify("Street tiles unavailable. Coordinates still work.");
+    mode: (mode) => {
+      const names = { campus: "Sreenidhi", river: "Musi River", city: "Hyderabad", outside: "Outside map" };
+      $("region").querySelector("summary").replaceChildren(icon("pin", 19), names[mode], icon("down", 15));
+      $("region").dataset.area = mode;
+      if (mode === "outside") notify("Outside the local map. You can still share a GPS position.");
     },
+  });
+  const refreshHeat = floodControls(api, map, notify);
+  const region = $("region");
+  for (const [id, label] of [
+    ["campus", "Sreenidhi campus"],
+    ["river", "Musi River"],
+    ["city", "Hyderabad overview"],
+  ]) {
+    region.append(
+      button(
+        label,
+        null,
+        () => {
+          region.open = false;
+          map.region(id);
+          region.querySelector("summary").focus({ preventScroll: true });
+        },
+        "area-option",
+      ),
+    );
+  }
+  document.addEventListener("click", (e) => {
+    if (!region.contains(e.target)) region.open = false;
+  });
+  const expand = tool("Expand map", "expand", () => setWide(!atlas.classList.contains("wide")));
+  function setWide(open) {
+    atlas.classList.toggle("wide", open);
+    $("panel").inert = open;
+    const label = open ? "Restore map" : "Expand map";
+    expand.title = label;
+    expand.setAttribute("aria-label", label);
+    expand.replaceChildren(icon(open ? "shrink" : "expand"));
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (region.open) {
+        region.open = false;
+        region.querySelector("summary").focus();
+        return;
+      }
+      if (atlas.classList.contains("wide") && !picking) setWide(false);
+    }
   });
   const controls = div(
     "toolgroup",
+    expand,
     tool("Zoom in", h("b", {}, "+"), () => map.zoom(1)),
     tool("Zoom out", h("b", {}, "−"), () => map.zoom(-1)),
     tool("Fit all locations", "center", () => map.fit()),
   );
   $("controls").replaceChildren(controls);
-  atlas.append(h("div", { id: "extra" }));
+
   function showPoint() {
     const chart = JSON.stringify([point, selected, data.units, data.cases, data.landmarks]);
     if (chart !== chartKey) {
@@ -282,7 +302,13 @@ export async function start(api) {
       chartKey = chart;
     }
     document.querySelectorAll("[data-location]").forEach((box) => {
-      const text = fetching ? "Fetching your location…" : point ? coord(point) : "Choose a location";
+      const text = fetching
+        ? "Fetching your location…"
+        : point
+          ? coord(point)
+          : resident && !view
+            ? "Your location"
+            : "Choose a location";
       mount(box, JSON.stringify([point, fetching]), () => [
         div(
           "where",
@@ -299,7 +325,9 @@ export async function start(api) {
                   ? point.accuracy !== undefined
                     ? "Device location · ±" + Math.round(point.accuracy) + " m"
                     : "Selected on map"
-                  : "Use GPS or select a point on the map",
+                  : resident && !view
+                    ? "Check nearby reports or request help."
+                    : "Use GPS or select a point on the map",
             ),
           ),
         ),
@@ -452,17 +480,12 @@ export async function start(api) {
             ),
             div("", icon("check", 19), data.cases.reduce((n, c) => n + c.safe, 0) + " landed"),
           )
-        : div(
-            "city",
-            icon("pin", 21),
-            point ? coord(point) : online ? data.units[0]?.name : "Hyderabad",
-            online || (!point && h("small", {}, "Musi river corridor")),
-          );
-    scope.replaceChildren(stats);
+        : online;
+    scope.replaceChildren(...(stats ? [stats] : []));
     if (isOffline) $("legend").replaceChildren(div("alert", "Offline · showing last known updates"));
     else
       $("legend").replaceChildren(
-        ...(!resident && api.token && data.units.length
+        ...(!resident && api.token && data.units.some((u) => u.stops.length || u.trail.length > 1)
           ? [div("key", h("b"), "Recorded track", h("i"), "Planned stops")]
           : []),
       );
@@ -498,8 +521,7 @@ export async function start(api) {
   function residentHome() {
     return [
       hero(),
-      title("Need flood assistance?"),
-      p("Use GPS or set a pin to check nearby flood reports and request help."),
+      title("Flood assistance"),
       locationBox(),
       div(
         "actions",
@@ -540,6 +562,18 @@ export async function start(api) {
         field("Landmark or address", "place", { placeholder: "Building, road or nearest landmark" }),
         rescue && field("People needing rescue", "people", { type: "number", min: 1, max: 999, value: 1 }),
         select("Urgency", "priority", priorities, rescue ? "urgent" : "standard"),
+        select(
+          "Observed water depth · optional",
+          "depth",
+          [
+            ["unknown", "Unsure or not visible"],
+            ["ankle", "Ankle deep"],
+            ["knee", "Knee deep"],
+            ["waist", "Waist deep"],
+            ["chest", "Chest deep or higher"],
+          ],
+          "unknown",
+        ),
         h(
           "label",
           {},
@@ -548,7 +582,7 @@ export async function start(api) {
             name: "details",
             rows: 3,
             maxlength: 480,
-            placeholder: "Water depth, access or medical needs",
+            placeholder: "Access, hazards or medical needs",
           }),
         ),
         field("Contact number · optional", "phone", {
@@ -574,6 +608,9 @@ export async function start(api) {
       div("row", severity(c), h("small", {}, ref(c) + " · " + when(c.created))),
       title(c.place, true),
       h("strong", {}, status(c)),
+      c.depth &&
+        c.depth !== "unknown" &&
+        p("Reported depth · " + (c.depth === "chest" ? "chest deep or higher" : c.depth + " deep")),
       c.details && p(c.details),
       c.people > 0 &&
         p(

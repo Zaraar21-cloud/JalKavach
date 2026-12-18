@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
   </head>
-  <body>
+  <body data-role="resident">
     <div id="splash" role="status">
       <div>
         <img src="/mark.svg" alt="" width="86" height="90" /><strong>JalKavach</strong>
@@ -25,21 +25,27 @@
     </div>
     <header id="top">
       <a href="/" class="brand"><img src="/mark.svg" alt="" width="40" height="42" />JalKavach</a>
-      <nav aria-label="Workspace" id="roles"></nav>
+      <span id="workspace"></span>
       <div id="account"></div>
     </header>
     <main>
       <div id="atlas">
         <div id="map" aria-label="Rescue map"></div>
-        <div id="scope"></div>
+        <details id="region"><summary aria-label="Choose a map area"></summary></details>
         <div id="controls"></div>
         <div id="legend"></div>
         <div id="pinbar"></div>
-        <a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
-          >© OpenStreetMap contributors</a
-        >
+        <div id="layers"></div>
+        <div id="area-info"></div>
+        <details class="credits" open>
+          <summary aria-label="Map information" title="Map information">i</summary>
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+            >© OpenStreetMap contributors</a
+          >
+        </details>
       </div>
       <section id="panel" aria-label="Rescue desk">
+        <div id="scope"></div>
         <div id="nav"></div>
         <div id="content"></div>
       </section>

@@ -1,6 +1,27 @@
 import { h, icon } from "./dom.js";
 import { vessel } from "./vessel.js";
-const home = { lat: 17.3816, lng: 78.5053 };
+import { shade } from "./flood-map.js";
+const home = { lat: 17.45592, lng: 78.66684 };
+const river = { lat: 17.3816, lng: 78.5053 };
+const campusLabels = [
+  ["Central Library", 17.456611, 78.6668054, 15.4],
+  ["Admin Block", 17.455255, 78.666539, 15.4],
+  ["Canteen", 17.45421, 78.66655, 16.2],
+  ["Block 1", 17.45604, 78.66604, 16.35],
+  ["Block 2", 17.45585, 78.66712, 16.35],
+  ["Vaughn College", 17.45555, 78.66771, 17.35],
+  ["Thermal lab", 17.45718, 78.66747, 16.6],
+  ["Outer Ring Road", 17.45531, 78.66905, 15],
+];
+const towns = [
+  ["Ghatkesar", 17.45108, 78.6843],
+  ["Uppal", 17.40251, 78.56126],
+  ["Boduppal", 17.42008, 78.58278],
+  ["Pocharam", 17.43661, 78.64222],
+  ["Nacharam", 17.42849, 78.55281],
+  ["Malkajgiri", 17.45118, 78.5369],
+  ["Nagaram", 17.48918, 78.60173],
+];
 const districts = [
   ["Chaderghat", 17.3825, 78.4895],
   ["Malakpet", 17.3703, 78.5015],
@@ -14,7 +35,8 @@ const points = [
 ];
 const xy = (p) => [p.lng, p.lat];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const inCity = (p) => Math.abs(p.lng - home.lng) < 0.045 && Math.abs(p.lat - home.lat) < 0.036;
+const inCity = (p) => p.lng >= 78.39 && p.lng <= 78.72 && p.lat >= 17.32 && p.lat <= 17.54;
+const atCampus = (p) => Math.abs(p.lng - home.lng) < 0.008 && Math.abs(p.lat - home.lat) < 0.008;
 function art(kind, name) {
   return h(
     "div",
@@ -27,11 +49,69 @@ export async function createMap(box, on) {
   let items = [],
     map,
     pins = [],
-    online = false,
+    heatCells = [],
+    heatMode = "off",
     selecting = false,
     mode = "local";
   let previous = new Map();
-  const base = await fetch("/geo/base.json").then((r) => r.json());
+  const sources = await Promise.all(
+    ["base", "region", "campus"].map(async (name) => {
+      const response = await fetch("/geo/" + name + ".json");
+      if (!response.ok) throw Error("Unable to load the local map.");
+      return response.json();
+    }),
+  );
+  const base = { type: "FeatureCollection", features: sources.flatMap((g) => g.features) };
+  const heat = h("canvas", { class: "heat-surface", "aria-hidden": "true" });
+  const credits = document.querySelector(".credits");
+  let auto = true;
+  credits.addEventListener("click", () => {
+    auto = false;
+  });
+  const collapse = () => {
+    if (auto && !credits.matches(":focus-within")) credits.open = false;
+  };
+  box.addEventListener("pointerdown", collapse);
+  setTimeout(collapse, 6500);
+  function redraw() {
+    const w = box.clientWidth,
+      h = box.clientHeight,
+      dpr = Math.min(devicePixelRatio, 2);
+    if (!w || !h) return;
+    if (heat.width !== Math.floor(w * dpr) || heat.height !== Math.floor(h * dpr)) {
+      heat.width = w * dpr;
+      heat.height = h * dpr;
+    }
+    const ctx = heat.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    shade(
+      ctx,
+      heatCells,
+      heatMode,
+      (p) => {
+        const q = map.project(xy(p));
+        return [q.x, q.y];
+      },
+      map.getZoom(),
+      w,
+      h,
+    );
+  }
+  function moved() {
+    const center = map.getCenter(),
+      next = !inCity(center)
+        ? "outside"
+        : atCampus(center)
+          ? "campus"
+          : Math.abs(center.lng - river.lng) < 0.05 && Math.abs(center.lat - river.lat) < 0.04
+            ? "river"
+            : "city";
+    if (next !== mode) {
+      mode = next;
+      on.mode(next);
+    }
+  }
   const vector = (id, color, w, kind = id) => ({
     id,
     type: "line",
@@ -40,7 +120,7 @@ export async function createMap(box, on) {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
       "line-color": color,
-      "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 11, w * 0.22, 14, w, 17, w * 5],
+      "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 11, w * 0.22, 14, w, 17, w * 3.25],
     },
   });
   const layers = [
@@ -56,14 +136,24 @@ export async function createMap(box, on) {
     vector("river", "#68b7ed", 19),
     vector("minor", "#ffffff", 2.15),
     vector("rail", "#bcc5cf", 2),
-    vector("mid-edge", "#cdd6dc", 5),
-    vector("major-edge", "#c2cfd8", 8, "major"),
+    vector("mid-edge", "#cdd6dc", 5, "medium"),
+    vector("major-edge", "#b9cad6", 6, "major"),
     vector("medium", "#fff", 4),
-    vector("major", "#fffdf8", 6.4),
+    vector("major", "#fffdf8", 4.6),
   ];
-  layers[6].paint["line-dasharray"] = [4, 2];
-  layers[7].filter = ["==", ["get", "kind"], "medium"];
-  const startZoom = () => Math.max(12.2, Math.min(14, Math.log2((box.clientWidth * 360) / (512 * 0.047))));
+  layers.find((l) => l.id === "rail").paint["line-dasharray"] = [4, 2];
+  const fills = Object.entries({ campus: "#d8ece0", parking: "#cbd9df", building: "#c0cedc" }).map(
+    ([id, color]) => ({
+      id,
+      type: "fill",
+      source: "base",
+      filter: ["==", ["get", "kind"], id],
+      minzoom: id === "building" ? 14 : 10,
+      paint: { "fill-color": color, "fill-outline-color": id === "campus" ? "#71aa8d" : "#a1b4c7" },
+    }),
+  );
+  layers.splice(3, 0, ...fills, vector("path", "#fff", 1.55));
+  const startZoom = () => Math.min(16.95, Math.max(15.6, Math.log2((box.clientHeight * 342) / (512 * 0.006))));
   let GL;
   try {
     GL = await import("/vendor/maplibre/maplibre-gl.mjs");
@@ -85,13 +175,11 @@ export async function createMap(box, on) {
     await new Promise((resolve) => map.once("load", resolve));
     map.on("click", (e) => pick(e.lngLat));
     map.on("zoomend", visibility);
-    map.on("moveend", () => {
-      const next = inCity(map.getCenter()) || online ? "local" : "outside";
-      if (mode !== next) {
-        mode = next;
-        on.mode(mode, true);
-      }
+    map.on("move", redraw);
+    map.on("movestart", (event) => {
+      if (event.originalEvent) collapse();
     });
+    map.on("moveend", moved);
     map.addSource("legs", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     for (const track of [true, false])
       map.addLayer({
@@ -108,14 +196,26 @@ export async function createMap(box, on) {
   } catch {
     map?.remove();
     box.replaceChildren();
-    map = flatMap(box, base, home, startZoom(), pick, visibility);
+    map = flatMap(box, base, home, startZoom(), pick, () => {
+      visibility();
+      redraw();
+      moved();
+    });
     GL = null;
   }
+  box.append(heat);
+  moved();
+  new ResizeObserver(() => {
+    if (GL) map.resize();
+    redraw();
+  }).observe(box);
   function pick(p) {
+    collapse();
     if (selecting) on.pick({ lat: p.lat, lng: p.lng });
   }
   function visibility() {
-    for (const { el, min } of pins) el.hidden = map.getZoom() < min;
+    for (const { el, min } of pins)
+      el.hidden = map.getZoom() < min || map.getZoom() > Number(el.dataset.maxZoom || 22);
   }
   function marker(p, el, min = 0, role = "", from = null) {
     el.classList.add("marker");
@@ -146,16 +246,17 @@ export async function createMap(box, on) {
       });
     } else pins.push({ el, min, remove: map.pin(p, el) });
   }
-  function focus(p, zoom = 15) {
+  function focus(p, zoom) {
     if (!p) return;
+    collapse();
+    zoom ??= atCampus(p) ? Math.max(16, startZoom()) : 15;
     map.easeTo({ center: xy(p), zoom, duration: reduced.matches ? 0 : 450 });
-    mode = inCity(p) || online ? "local" : "outside";
-    on.mode(mode, !!GL);
+    if (!GL) moved();
   }
-  function fit() {
-    if (!items.length) return focus(home, startZoom());
-    const lng = items.map((p) => p.lng),
-      lat = items.map((p) => p.lat);
+  function fit(list = items) {
+    if (!list.length) return focus(home, startZoom());
+    const lng = list.map((p) => p.lng),
+      lat = list.map((p) => p.lat);
     const a = Math.min(...lng),
       b = Math.max(...lng),
       d = Math.min(...lat),
@@ -172,6 +273,15 @@ export async function createMap(box, on) {
     pins = [];
     items = [];
     const paths = [];
+    const college = h("div", { class: "district campusname", "data-max-zoom": "15.74" }, "Sreenidhi Institute");
+    if (!point || !atCampus(point)) marker(home, college, 12.3);
+    for (const [name, lat, lng, min] of campusLabels)
+      marker(
+        { lat, lng },
+        h("div", { class: "blocklabel" + (name === "Outer Ring Road" ? " roadname" : "") }, name),
+        min,
+      );
+    for (const [name, lat, lng] of towns) marker({ lat, lng }, h("div", { class: "district" }, name), 11.3);
     for (const [name, lat, lng] of districts) marker({ lat, lng }, h("div", { class: "district" }, name), 12.4);
     for (const [name, lat, lng] of points) marker({ lat, lng }, art("station", name), 13.15);
     marker({ lat: 17.3857, lng: 78.5057 }, h("div", { class: "riverlabel" }, "Musi River"), 12.5);
@@ -261,16 +371,14 @@ export async function createMap(box, on) {
       );
     }
     if (GL)
-      map
-        .getSource("legs")
-        .setData({
-          type: "FeatureCollection",
-          features: paths.map(({ points, track }) => ({
-            type: "Feature",
-            properties: { track },
-            geometry: { type: "LineString", coordinates: points.map(xy) },
-          })),
-        });
+      map.getSource("legs").setData({
+        type: "FeatureCollection",
+        features: paths.map(({ points, track }) => ({
+          type: "Feature",
+          properties: { track },
+          geometry: { type: "LineString", coordinates: points.map(xy) },
+        })),
+      });
     else map.routes(paths);
     visibility();
   }
@@ -278,7 +386,10 @@ export async function createMap(box, on) {
     update,
     focus,
     fit,
-    zoom: (d) => map.easeTo({ zoom: map.getZoom() + d, duration: reduced.matches ? 0 : 180 }),
+    zoom: (d) => {
+      collapse();
+      map.easeTo({ zoom: map.getZoom() + d, duration: reduced.matches ? 0 : 180 });
+    },
     select: (v) => {
       selecting = v;
       box.classList.toggle("choosing", v);
@@ -287,20 +398,16 @@ export async function createMap(box, on) {
       const { lat, lng } = map.getCenter();
       return { lat, lng };
     },
-    tiles() {
-      if (!GL || online) return;
-      online = true;
-      map.addSource("osm", {
-        type: "raster",
-        tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-        tileSize: 256,
-        maxzoom: 19,
-      });
-      map.addLayer({ id: "osm", type: "raster", source: "osm" }, "track");
-      map.on("error", (e) => {
-        if (e.sourceId === "osm") on.mode("unavailable");
-      });
-      on.mode("local");
+    heat(cells, mode) {
+      heatCells = cells;
+      heatMode = mode;
+      redraw();
+    },
+    region(area) {
+      if (area === "campus") focus(home, startZoom());
+      if (area === "river")
+        focus(river, Math.min(14, Math.max(12.75, Math.log2((box.clientWidth * 360) / (512 * 0.047)))));
+      if (area === "city") fit([home, river]);
     },
   };
 }
@@ -328,7 +435,20 @@ function flatMap(box, geo, origin, zoom, pick, changed) {
     el.style.left = x + "px";
     el.style.top = y + "px";
   }
-  const lines = geo.features.map((f) => [f.properties.kind, f.geometry.coordinates]);
+  const lines = geo.features.flatMap((f) =>
+    f.geometry.coordinates.map((points) => {
+      const xs = points.map((p) => p[0]),
+        ys = points.map((p) => p[1]);
+      return {
+        kind: f.properties.kind,
+        points,
+        w: Math.min(...xs),
+        e: Math.max(...xs),
+        s: Math.min(...ys),
+        n: Math.max(...ys),
+      };
+    }),
+  );
   function draw() {
     const dpr = Math.min(devicePixelRatio, 2);
     canvas.width = box.clientWidth * dpr;
@@ -349,6 +469,10 @@ function flatMap(box, geo, origin, zoom, pick, changed) {
     }
     const k = 2 ** (zoom - 14);
     const styles = {
+      campus: ["#d8ece0", 0],
+      parking: ["#cbd9df", 0],
+      building: ["#c0cedc", 0],
+      path: ["#fff", 1.5],
       green: ["#c4e2cb", 0],
       water: ["#96cff4", 0],
       drain: ["#91caf5", 4],
@@ -358,9 +482,18 @@ function flatMap(box, geo, origin, zoom, pick, changed) {
       medium: ["white", 4],
       major: ["#fffdf9", 7],
     };
+    const halfX = box.clientWidth / 2 / scale(),
+      halfY = ((box.clientHeight / 2) * cos()) / scale();
+    const visible = lines.filter(
+      (f) =>
+        f.w <= center.lng + halfX &&
+        f.e >= center.lng - halfX &&
+        f.s <= center.lat + halfY &&
+        f.n >= center.lat - halfY,
+    );
     for (const [kind, [color, width]] of Object.entries(styles))
-      for (const [type, segments] of lines)
-        if (kind === type) for (const seg of segments) line(seg, color, Math.max(0.6, width * k), width === 0);
+      for (const f of visible)
+        if (f.kind === kind) line(f.points, color, Math.max(0.6, width * k ** 0.65), width === 0);
     for (const r of paths) {
       ctx.setLineDash(r.track ? [] : [5, 5]);
       line(r.points.map(xy), r.track ? "#007d83" : "#1056b9", 3);
@@ -396,6 +529,10 @@ function flatMap(box, geo, origin, zoom, pick, changed) {
   };
   new ResizeObserver(draw).observe(box);
   return {
+    project: ([lng, lat]) => {
+      const [x, y] = pos(lng, lat);
+      return { x, y };
+    },
     getCenter: () => center,
     getZoom: () => zoom,
     easeTo: (opt) => {

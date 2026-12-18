@@ -1,7 +1,6 @@
 import { start } from "./views.js";
 
-const role =
-  location.pathname === "/admin" ? "admin" : location.pathname === "/operator" ? "operator" : "resident";
+const role = document.body.dataset.role;
 const sessionKey = "jal.resident";
 const key = "jal." + role + ".access";
 const random = () =>

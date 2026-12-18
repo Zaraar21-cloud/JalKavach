@@ -4,6 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { haversineKm } from "./geo.ts";
+import { recent, reportMap, waterLevels } from "./report-map.ts";
+import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 
 const lat = z.number().min(-90).max(90),
   lng = z.number().min(-180).max(180);
@@ -18,6 +21,7 @@ const report = z.strictObject({
   place: name,
   details: note,
   priority: severity,
+  depth: z.enum(waterLevels).optional(),
   people: z.int().min(0).max(999),
   phone: z
     .string()
@@ -111,13 +115,47 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     next();
   });
   app.get("/healthz", (_req, res) => res.json({ ok: true }));
+  // Geometry is identical for every visitor. Compress once per process, then
+  // let browsers revalidate stale copies using Express's entity tags.
+  for (const name of ["campus", "base", "region"]) {
+    let compressed: Buffer | undefined;
+    app.get("/geo/" + name + ".json", (req, res, next) => {
+      res.vary("Accept-Encoding");
+      if (req.acceptsEncodings("gzip") !== "gzip") return next();
+      compressed ??= gzipSync(readFileSync(new URL("../public/geo/" + name + ".json", import.meta.url)), {
+        level: 5,
+      });
+      res
+        .set("Content-Encoding", "gzip")
+        .set("Cache-Control", "public, max-age=3600")
+        .type("json")
+        .send(compressed);
+    });
+  }
   app.use(
     "/vendor/maplibre",
     express.static(fileURLToPath(new URL("../node_modules/maplibre-gl/dist/", import.meta.url))),
   );
+  const shell = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  for (const [role, title] of [
+    ["resident", "Flood assistance"],
+    ["operator", "Crew operations"],
+    ["admin", "Rescue desk"],
+  ]) {
+    const html = shell
+      .replace('data-role="resident"', 'data-role="' + role + '"')
+      .replace("<title>JalKavach · Flood response</title>", "<title>" + title + " · JalKavach</title>")
+      .replace('class="brand"', 'class="brand" aria-label="JalKavach · ' + title + '"')
+      .replace(
+        'href="/" class="brand"',
+        'href="' + (role === "resident" ? "/" : "/" + role) + '" class="brand"',
+      )
+      .replace('id="workspace"></span>', 'id="workspace">' + (role === "resident" ? "" : title) + "</span>");
+    app.get(role === "resident" ? ["/", "/resident", "/index.html"] : "/" + role, (_req, res) =>
+      res.type("html").send(html),
+    );
+  }
   app.use(express.static(fileURLToPath(new URL("../public/", import.meta.url)), { dotfiles: "deny" }));
-  for (const path of ["/admin", "/operator", "/resident"])
-    app.get(path, (_req, res) => res.sendFile(fileURLToPath(new URL("../public/index.html", import.meta.url))));
   const api = express.Router();
   app.use("/api", api);
   api.use(express.json({ limit: "12kb" }));
@@ -199,11 +237,11 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.json({ ok: true });
   });
 
+  api.get("/flood-map", (_req, res) => res.json(reportMap(state.cases)));
   api.post("/nearby", (req, res) => {
     const p = point.parse(req.body);
-    const count = state.cases.filter(
-      (c) => !c.closed && c.created > Date.now() - 6 * 3600000 && haversineKm(c.point, p) <= 1,
-    ).length;
+    const now = Date.now();
+    const count = state.cases.filter((c) => recent(c, now) && haversineKm(c.point, p) <= 1).length;
     res.json({ count });
   });
   api.get("/mine", (_req, res) => {
@@ -502,16 +540,14 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           : err.status === 413
             ? 413
             : 500;
-    res
-      .status(status)
-      .json({
-        error:
-          err instanceof Problem
-            ? err.message
-            : status === 500
-              ? "Unable to save. Please retry."
-              : "Check the fields and try again.",
-      });
+    res.status(status).json({
+      error:
+        err instanceof Problem
+          ? err.message
+          : status === 500
+            ? "Unable to save. Please retry."
+            : "Check the fields and try again.",
+    });
   }) as express.ErrorRequestHandler);
   return app;
 }

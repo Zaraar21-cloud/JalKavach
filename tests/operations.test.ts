@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { operations } from "../src/operations.ts";
+import { reportMap, HOURS } from "../src/report-map.ts";
 import { listen } from "./helpers/app.ts";
 
 const point = { lat: 17.38, lng: 78.5 };
@@ -33,6 +34,59 @@ async function desk(t: TestContext) {
   await admin("login", { role: "admin", password });
   return { admin, url, visitor: client(url) };
 }
+
+test("resident root and dedicated staff URLs do not expose role navigation", async (t) => {
+  const { url } = await desk(t);
+  for (const [path, role] of [
+    ["/", "resident"],
+    ["/resident", "resident"],
+    ["/admin", "admin"],
+    ["/operator", "operator"],
+  ]) {
+    const page = await (await fetch(url + path)).text();
+    assert.match(page, new RegExp('data-role="' + role + '"'));
+    assert.doesNotMatch(page, /id="roles"|href="\/(?:admin|operator)"[^>]+>\s*(?:Administrator|Operator)/);
+    assert.match(page, /class="credits"/);
+  }
+  const map = await (await fetch(url + "/map.js")).text();
+  assert.doesNotMatch(map, /tile\.openstreetmap|type:\s*"raster"/);
+  for (const layer of ["campus", "region"]) {
+    const result = await fetch(url + "/geo/" + layer + ".json");
+    assert.equal(result.status, 200);
+    assert.ok((await result.json()).features.length > 0);
+  }
+});
+
+test("flood map ages out reports and deduplicates one browser without inventing depth", () => {
+  const now = 40_000_000;
+  const row = { owner: "a", point: { lat: 17.455255, lng: 78.666539 }, created: now - 1000 };
+  const old = { ...row, owner: "b", created: now - HOURS * 3600000, depth: "chest" as const };
+  assert.deepEqual(reportMap([row, old, { ...row, owner: "c", closed: "withdrawn" }], now).cells, [
+    { lat: 17.455, lng: 78.667, level: 0, count: 1 },
+  ]);
+  const result = reportMap([row, { ...row, depth: "ankle" }, { ...row, owner: "b", depth: "waist" }], now);
+  assert.deepEqual(result.cells, [{ lat: 17.455, lng: 78.667, level: 3, count: 2 }]);
+});
+
+test("only public grid values reach another resident, with updated heat after withdrawal", async (t) => {
+  const { visitor, url } = await desk(t);
+  const other = client(url);
+  const b = {
+    ...report,
+    place: "Private address",
+    phone: "12345678",
+    point: { lat: 17.455259, lng: 78.666531 },
+  };
+  await visitor("reports", { ...b, depth: "unknown-level" }, 400);
+  const { id } = await visitor("reports", { ...b, depth: "knee" }, 201);
+  await client(url)("reports", { ...b, priority: "critical" }, 201);
+  assert.deepEqual(await other("flood-map"), {
+    hours: 6,
+    cells: [{ lat: 17.455, lng: 78.667, level: 2, count: 2 }],
+  });
+  await visitor("cases/" + id + "/cancel", {});
+  assert.deepEqual((await other("flood-map")).cells, [{ lat: 17.455, lng: 78.667, level: 0, count: 1 }]);
+});
 
 test("staff and resident scopes, report warning radius, stale review and no scenario endpoints", async (t) => {
   const { url, admin, visitor } = await desk(t);

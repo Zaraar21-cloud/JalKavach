@@ -1,6 +1,8 @@
 # JalKavach design
 
-The map stays in place as the user changes tasks. The desktop desk sits to the left of the map. On a phone, a scrollable sheet sits below it and the three workspace links move to the bottom edge. Pin selection expands the phone map. Keyboard users can pan the map and select its centre.
+The map stays in place as the user changes tasks. A narrow task panel sits to the left on desktop. On a phone the map fills the upper half and a scrollable sheet holds the current task. Each role has a dedicated page without role navigation. Pin selection expands the phone map. Users can expand the map from any page, pan it and select its centre.
+
+The Sreenidhi, Musi and city views share one local map style. Keep the information button available after attribution collapses. Flood shading summarises open reports in coarse areas. The legend distinguishes report density from observed depth. Never infer depth from urgency or fill empty cells with sample data.
 
 ## Visual language
 
