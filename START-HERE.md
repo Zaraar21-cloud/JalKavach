@@ -23,6 +23,16 @@ Example preview in PowerShell or Bash
 echo "START | Teja to Zaraar | T2 | teja/intelligence | Preparing FakeAi" | node team/post.mjs
 ```
 
+## Run the core locally
+
+Use Node 24 or newer. Run `npm ci`, `npm run check` and `npm test`. Tests use synthetic inputs and loopback HTTP. Integration checks for the T3–5 pipeline and console activate when their files arrive. A passing fixture test only proves the engine behavior with those inputs.
+
+**Console development without a key** • Run `npm run preview` and open [the example state](http://127.0.0.1:3100/example.json). With the console branch present, open [the local console](http://127.0.0.1:3100/) and press Start. Before the console lands, the root returns the same example JSON. This loopback-only fixture has three tagged reports, two destinations and one available boat. At minute 6, approve the verify question and reply with `@P1 all_clear whole` or `@P1 rescue 12 chest`. Compare destinations after the next poll. All preview sources are marked rule. Never use preview results as Gemini evidence or measured outcomes.
+
+**Console contract** • Load `app.js` as a module. Export `render(state, actions)` from `views.js`. Use `await actions.post("/api/...", body)`, `await actions.refresh()` and `await actions.exportAudit()`. A stale decision refreshes the screen and rejects with `error.status === 409`.
+
+**Live integration** • Merge the T2–5 modules, T10 explanation layer and console before the live demo. Copy .env.example to a private .env and set the server-side key. Run `npm run smoke` to verify models, then `npm start` on port 3000. The server refuses to start without the required AI modules. Use the Render blueprint only after integration. Supply the key via host settings and verify /healthz and the actual report workflow from another device.
+
 ## Project skills
 
 Keep .agents/skills in the repo when sharing this kit. Use $epoch-task for a scoped implementation plan, $epoch-check for regressions and [Anthropic's frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design) for console design. Preserve the simulation labels, Leaflet colours and accessibility requirements. If your editor does not discover the skills, open the relevant .agents/skills/<name>/SKILL.md directly.
