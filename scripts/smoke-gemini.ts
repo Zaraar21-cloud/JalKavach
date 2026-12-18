@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { createLiveGateway } from "../src/ai/gateway.ts";
 import { loadData } from "../src/data.ts";
+import { understandBatch } from "../src/pipeline/understand.ts";
 
 const ai = createLiveGateway();
 
@@ -18,10 +19,36 @@ async function basic(): Promise<void> {
   if (a.length !== 768) throw new Error(`expected 768 dimensions, got ${a.length}`);
 }
 
+async function understand(): Promise<void> {
+  const { gazetteer, scenario } = loadData();
+  const parsed = await understandBatch(scenario, { gazetteer, senderLastPlace: new Map() }, ai, null);
+  const expected = new Map<string, string | null>();
+  function expectSite(place: string | null, ...ids: number[]) {
+    for (const id of ids) expected.set("r" + String(id).padStart(3, "0"), place);
+  }
+  expectSite(null, 4, 24);
+  expectSite("moosarambagh-lane4", 1, 2, 8, 9, 10);
+  expectSite("moosarambagh-lane5", 18);
+  expectSite("amberpet", 3, 12, 13, 14, 15);
+  expectSite("shanti-home", 5, 6);
+  expectSite("malakpet-depot", 7, 11);
+  expectSite("sai-residency", 16, 17);
+  expectSite("chaderghat-huts", 19, 20, 23);
+  expectSite("amberpet-school", 21, 22);
+  const unexpected: string[] = [];
+  for (const p of parsed) {
+    console.log(p.report_id, p.place_id, p.location_confidence, p.need_type, p.people_count,
+      p.all_clear_scope, p.location_flags);
+    if (p.status !== "parsed" || p.place_id !== expected.get(p.report_id)) unexpected.push(p.report_id);
+  }
+  if (unexpected.length) throw new Error("Review extraction or location for " + unexpected.join(", "));
+}
+
 try {
   const mode = process.argv[2] ?? "basic";
-  if (mode !== "basic") throw new Error(`unknown mode ${mode}`);
-  await basic();
+  if (mode === "basic") await basic();
+  else if (mode === "understand") await understand();
+  else throw new Error(`unknown mode ${mode}`);
   console.log("stats", ai.stats());
   console.log("SMOKE OK");
 } catch (error) {
