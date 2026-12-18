@@ -31,7 +31,7 @@ test("an undefined answer is returned but not cached; a misaligned answer is ref
   await assert.rejects(memoItems(cache, "ns", ["c", "d"], (x) => x, async () => ["only one"]));
 });
 test("flush writes only when allowed, a new cache reads it back, and a broken file starts empty", () => {
-  const dir = mkdtempSync(join(tmpdir(), "neeru-cache-"));
+  const dir = mkdtempSync(join(tmpdir(), "jalkavach-cache-"));
   try {
     const file = join(dir, "cache.json");
     const readOnly = new ItemCache(file, { write: false });

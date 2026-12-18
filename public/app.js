@@ -37,7 +37,7 @@ export function createClient(render, session, request = fetch, message = () => {
       const url = URL.createObjectURL(await response.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = "neerusignal-audit.json";
+      a.download = "jalkavach-audit.json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
@@ -48,7 +48,7 @@ export function createClient(render, session, request = fetch, message = () => {
 
 if (typeof window !== "undefined") {
   const { render } = await import("./views.js");
-  const key = "neerusignal.session";
+  const key = "jalkavach.session";
   let session = localStorage.getItem(key);
   if (!session || !/^[A-Za-z0-9-]{8,64}$/.test(session)) {
     session = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>

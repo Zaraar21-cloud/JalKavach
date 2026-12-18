@@ -41,7 +41,7 @@ test("rejects missing sample replies before writing a cache", async () => {
 
 test("real Engine warms both callbacks, then replays from disk without AI calls",
   { skip: !existsSync(engine) && "requires T6 engine" }, async t => {
-    const dir = mkdtempSync(join(tmpdir(), "neeru-warm-"));
+    const dir = mkdtempSync(join(tmpdir(), "jalkavach-warm-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const path = join(dir, "cache.json");
     const ai = gateway();
@@ -59,7 +59,7 @@ test("real Engine warms both callbacks, then replays from disk without AI calls"
 
 test("an outage or missing resolution question leaves the prior cache untouched",
   { skip: !existsSync(engine) && "requires T6 engine" }, async t => {
-    const dir = mkdtempSync(join(tmpdir(), "neeru-failure-"));
+    const dir = mkdtempSync(join(tmpdir(), "jalkavach-failure-"));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const file = join(dir, "cache.json");
     writeFileSync(file, "{}");

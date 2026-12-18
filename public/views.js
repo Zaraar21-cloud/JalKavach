@@ -1391,7 +1391,7 @@ function renderAuditTab(state) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `neerusignal-audit-${fmtTime(state.now).replace(":", "")}.json`;
+      a.download = `jalkavach-audit-${fmtTime(state.now).replace(":", "")}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();

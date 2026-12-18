@@ -40,7 +40,7 @@ export function createApp(store: SessionStore): express.Express {
     res.json(e.state());
   });
   api.get("/audit/export", (_req, res) =>
-    res.attachment("neerusignal-audit.json").json(res.locals.engine.exportAudit()),
+    res.attachment("jalkavach-audit.json").json(res.locals.engine.exportAudit()),
   );
   for (const action of ["start", "pause", "resume", "reset"] as const) {
     api.post("/scenario/" + action, (_req, res) => {
@@ -86,6 +86,6 @@ if (import.meta.main) {
   const deps = liveDependencies(loadData());
   const port = Number(process.env.PORT ?? 3000);
   createApp(new SessionStore(() => new Engine(deps))).listen(port, "0.0.0.0", () =>
-    console.log("NeeruSignal on port", port),
+    console.log("JalKavach on port", port),
   );
 }

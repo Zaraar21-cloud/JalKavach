@@ -1,4 +1,4 @@
-name: NeeruSignal offline checks
+name: JalKavach offline checks
 on:
   push:
     branches: [main, zaraar/core]

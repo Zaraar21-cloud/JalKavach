@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: neerusignal
+    name: jalkavach
     runtime: node
     plan: free
     buildCommand: npm ci
