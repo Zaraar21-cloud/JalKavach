@@ -11,9 +11,10 @@ export function run(bin, args, input) {
 export const git=(...args)=>run('git',args)
 export function repository(){
   const remote=git('remote','get-url','origin')
-  const match=remote.match(/^(?:https:\/\/github\.com\/|git@github\.com:)([a-z0-9-]+\/NeeruSignal)(?:\.git)?$/i)
-  if(match?.[1].toLowerCase()!=='zaraar21-cloud/neerusignal')throw Error('Expected origin to point to Zaraar21-cloud/NeeruSignal.')
-  return match[1]
+  // Clones made before the rename still use the NeeruSignal URL, which GitHub redirects.
+  if(!/^(?:https:\/\/github\.com\/|git@github\.com:)zaraar21-cloud\/(?:JalKavach|NeeruSignal)(?:\.git)?$/i.test(remote))
+    throw Error('Expected origin to point to Zaraar21-cloud/JalKavach.')
+  return 'Zaraar21-cloud/JalKavach'
 }
 export function gh(...args){
   return JSON.parse(run('gh',args))

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 export const tasks = JSON.parse(readFileSync(new URL('tasks.json', import.meta.url))).map(([owners,by,needs,title,done],i)=>({id:i+1,owners:owners.split(', '),by,needs,title,done}))
 export const heading=t=>'[T'+t.id+'] '+t.title
-export const channel='NeeruSignal team updates'
+export const channel='JalKavach team updates'
 export function describe(t){
   return ['**Owners** '+t.owners.join(', ')+' · **Target** '+t.by+(t.by==='Stretch'?'':' IST'),
     '**Integration dependencies** '+(t.needs.map(n=>'T'+n).join(', ')||'None')+'. Start independent work in parallel.',
