@@ -28,6 +28,9 @@ function factSheets(plan: Plan, questions: Map<string, Question>, ctx: Context) 
   // A top-up proposal follows the first allocation for the same incident.
   const remaining = new Map<string, number>();
   return plan.proposals.flatMap(p => {
+    // A close follows a confirmed all-clear, but the incident summary still describes the original
+    // emergency. Keep the rule reason, so the officer never reads "stranded" on a card that closes the case.
+    if (p.kind === "close") return [];
     const i = ctx.incidents.get(p.incident_id);
     const place = i && ctx.places.get(i.place_id);
     const resource = p.resource_id ? ctx.resources.get(p.resource_id) : undefined;

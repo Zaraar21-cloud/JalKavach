@@ -117,3 +117,17 @@ test("a partial translation preserves both original questions and approved text 
   assert.deepEqual(await explainPlan(plan, questions, ctx, ai, null), { plan, questions });
   assert.equal(ai.jsonCalls.length, 1);
 });
+
+test("a close proposal keeps its rule reason and is never sent to Gemini", async () => {
+  const { plan, questions, ctx } = sample();
+  plan.proposals.push({ ...plan.proposals[0], id: "close:A@1", kind: "close", resource_id: null, eta_min: null,
+    reason: "Resolution confirmed at Lane 4." });
+  const ai = new FakeAi({ onJson: (_t, i: any) => ({ items: i.proposals.map((p: any) =>
+    ({ proposal_id: p.proposal_id, reason: "People are stranded.", question_local: "", question_en: "" })) }) });
+  const close = (await explainPlan(plan, questions, ctx, ai, null)).plan.proposals.at(-1)!;
+  assert.deepEqual([close.reason, close.reason_source], ["Resolution confirmed at Lane 4.", "rule"]);
+  assert.deepEqual((ai.jsonCalls[0].input as any).proposals.map((p: any) => p.kind), ["respond", "verify"]);
+  const only = new FakeAi();
+  await explainPlan({ ...plan, proposals: [plan.proposals.at(-1)!] }, questions, ctx, only, null);
+  assert.equal(only.jsonCalls.length, 0);
+});
