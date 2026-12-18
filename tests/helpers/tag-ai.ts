@@ -7,6 +7,8 @@ export function tagAi(
 ) {
   const ai = {
     fail: opts.fail ?? false,
+    async generateJson(): Promise<never> { throw Error("Fixture attempted a model call"); },
+    async embed(): Promise<never> { throw Error("Fixture attempted an embedding call"); },
     stats: () => ({ degraded: ai.fail, last_model: "fake", live_calls: 0, failures: Number(ai.fail) }),
   };
   const pipeline: Pipeline = {

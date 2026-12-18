@@ -83,7 +83,7 @@ export function createApp(store: SessionStore): express.Express {
 }
 
 if (import.meta.main) {
-  const deps = await liveDependencies(loadData());
+  const deps = liveDependencies(loadData());
   const port = Number(process.env.PORT ?? 3000);
   createApp(new SessionStore(() => new Engine(deps))).listen(port, "0.0.0.0", () =>
     console.log("NeeruSignal on port", port),

@@ -1,7 +1,8 @@
 import { CONFIG } from "./config.ts";
 import { gaugeLevelAt } from "./data.ts";
-import { loadPipeline } from "./runtime.ts";
+import { defaultPipeline } from "./runtime.ts";
 import type { Dependencies, Pipeline } from "./runtime.ts";
+import type { AiGateway } from "./ai/gateway.ts";
 import type {
   AuditEntry,
   Channel,
@@ -106,7 +107,8 @@ function unavailable(raw: RawReport): ParsedReport {
 
 export class Engine {
   private deps: Dependencies;
-  private pipeline?: Pipeline;
+  private pipeline: Pipeline;
+  private ai: AiGateway;
   private s: Simulation;
   private places;
   private last = -Infinity;
@@ -119,7 +121,8 @@ export class Engine {
     this.deps = deps;
     this.s = initial(deps.data.resources);
     this.places = index(deps.data.gazetteer);
-    this.pipeline = deps.pipeline;
+    this.pipeline = deps.pipeline ?? defaultPipeline;
+    this.ai = deps.openAi?.() ?? deps.ai;
   }
   startScenario() {
     this.s.running = true;
@@ -134,6 +137,7 @@ export class Engine {
   reset() {
     this.version++;
     this.s = initial(this.deps.data.resources);
+    this.ai = this.deps.openAi?.() ?? this.deps.ai;
     this.last = -Infinity;
     this.busy = false;
   }
@@ -167,7 +171,8 @@ export class Engine {
     this.busy = true;
     const version = this.version;
     const live = this.s;
-    const { ai, cache, data } = this.deps;
+    const ai = this.ai;
+    const { cache, data } = this.deps;
     try {
       if (live.running && !live.paused) {
         live.now = Math.min(CONFIG.SCENARIO_END_MIN, live.now + CONFIG.STEP_MIN);
@@ -178,7 +183,6 @@ export class Engine {
           live.pending.add(raw.id);
         }
       }
-      this.pipeline ??= await loadPipeline();
       const pipeline = this.pipeline;
       // Work on a snapshot. Officer actions and resets invalidate outstanding async work.
       const s = structuredClone(live);
@@ -357,7 +361,7 @@ export class Engine {
     s.incidents = new Map();
     s.evidence.clear();
     for (const ref of s.refs.values()) {
-      const result = this.pipeline!.deriveIncident(
+      const result = this.pipeline.deriveIncident(
         ref,
         ref.report_ids.map((id) => s.pairs.get(id)!),
         s.links,
@@ -598,8 +602,8 @@ export class Engine {
   }
   state(): PublicState {
     const s = this.s,
-      { ai, cache, data } = this.deps,
-      stats = ai.stats();
+      { cache, data } = this.deps,
+      stats = this.ai.stats();
     const feed: FeedItem[] = [...s.raw.values()].reverse().map(({ media, ...raw }) => ({
       raw: { ...raw, has_media: !!media },
       parsed: s.pairs.get(raw.id)?.parsed ?? null,

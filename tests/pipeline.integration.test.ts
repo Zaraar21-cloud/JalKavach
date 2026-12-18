@@ -1,18 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { coreModules, moduleURL, loadPipeline } from "../src/runtime.ts";
+import type { InputPart } from "../src/ai/gateway.ts";
 import { Engine } from "../src/engine.ts";
 import { loadData } from "../src/data.ts";
 import type { z } from "zod";
 
-// This test uses the actual T3–5 modules when integrated. Only the network boundary is synthetic.
-const pending = coreModules.filter((path) => !existsSync(moduleURL(path)));
+// Exercise the actual pipeline. Only the network boundary is synthetic.
 test(
   "integrated extraction, matching and evidence preserve both languages and separate Lane 5",
-  {
-    skip: pending.length ? "Waiting on " + pending.join(", ") : false,
-  },
   async () => {
     const data = loadData();
     const reports = ["r001", "r002", "r018"].map((id) => data.scenario.find((r) => r.id === id)!);
@@ -20,8 +15,9 @@ test(
     const ai = {
       stats: () => ({ live_calls: 0, failures: 0, last_model: "offline", degraded: false }),
       embed: async (texts: string[]) => texts.map(() => [1, 0]),
-      async generateJson<T>(req: { task: string; input: string; schema: z.ZodType<T> }): Promise<T> {
+      async generateJson<T>(req: { task: string; input: string | InputPart[]; schema: z.ZodType<T> }): Promise<T> {
         seen.add(req.task);
+        assert.ok(typeof req.input === "string");
         const body = JSON.parse(req.input);
         if (req.task === "explain") return req.schema.parse({ items: [] });
         if (req.task === "reconcile") {
@@ -56,7 +52,7 @@ test(
         });
       },
     };
-    const engine = new Engine({ data, ai, cache: null, pipeline: await loadPipeline() });
+    const engine = new Engine({ data, ai, cache: null });
     for (const r of reports) {
       engine.inject({ text: r.text, sender_id: r.sender_id, channel: r.channel });
       await engine.step();

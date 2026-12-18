@@ -1,81 +1,67 @@
-import { existsSync } from "node:fs";
-import type {
-  Evidence,
-  Incident,
-  IncidentRef,
-  Link,
-  LoadedData,
-  ParsedReport,
-  Place,
-  Plan,
-  PublicState,
-  Question,
-  RawReport,
-  ReportPair,
-  Resource,
-} from "./types.ts";
+import { ItemCache } from "./ai/cache.ts";
+import { AiUnavailableError, createLiveGateway, type AiGateway } from "./ai/gateway.ts";
 import { CONFIG } from "./config.ts";
+import { deriveIncident } from "./pipeline/evidence.ts";
+import { explainPlan } from "./pipeline/explain.ts";
+import { linkReports } from "./pipeline/link.ts";
+import { understandBatch } from "./pipeline/understand.ts";
+import type { LoadedData } from "./types.ts";
 
-type Gateway = { stats(): Omit<PublicState["ai"], "cache_hits" | "plan_as_of"> };
-type Cache = { hits: number } | null;
-type Services = [ai: Gateway, cache: Cache];
-export interface Pipeline {
-  understandBatch(
-    reports: RawReport[],
-    ctx: { gazetteer: Place[]; senderLastPlace: Map<string, string> },
-    ...services: Services
-  ): Promise<ParsedReport[]>;
-  linkReports(
-    input: {
-      fresh: ReportPair[];
-      refs: IncidentRef[];
-      byId: Map<string, ReportPair>;
-      vectors: Map<string, number[]>;
-      places: Map<string, Place>;
-      nextId: () => string;
-    },
-    ...services: Services
-  ): Promise<Link[]>;
-  deriveIncident(
-    ref: IncidentRef,
-    reports: ReportPair[],
-    links: Map<string, Link>,
-    ctx: { place: Place; dispatched: Resource[]; now: number; prev: Incident | null },
-  ): { incident: Incident; evidence: Map<string, Evidence> };
-  explainPlan?(
-    plan: Plan,
-    questions: Question[],
-    ctx: { incidents: Map<string, Incident>; resources: Map<string, Resource>; places: Map<string, Place> },
-    ...services: Services
-  ): Promise<{ plan: Plan; questions: Question[] }>;
-}
-export type Dependencies = { ai: Gateway; cache: Cache; data: LoadedData; pipeline?: Pipeline };
+export const defaultPipeline = { understandBatch, linkReports, deriveIncident, explainPlan };
+export type Pipeline = Omit<typeof defaultPipeline, "explainPlan"> & { explainPlan?: typeof explainPlan };
+export type Dependencies = {
+  data: LoadedData;
+  ai: AiGateway;
+  /** Opens one visitor's view of the gateway. Called again on reset. Defaults to `ai`. */
+  openAi?: () => AiGateway;
+  cache: ItemCache | null;
+  pipeline?: Pipeline;
+};
 
-// Keep independent branches testable while the AI modules land. Never substitute test data in production.
-export const moduleURL = (path: string) => new URL(path, import.meta.url);
-export const coreModules = ["./pipeline/understand.ts", "./pipeline/link.ts", "./pipeline/evidence.ts"];
-export async function loadPipeline(): Promise<Pipeline> {
-  const parts = await Promise.all(coreModules.map((path) => import(moduleURL(path).href)));
-  const explain = moduleURL("./pipeline/explain.ts");
+// No key or network required. Uncached explanation text is optional. The planner
+// already provides a labelled rule reason. Missing inputs for decisions count as failures.
+export function cacheOnlyGateway(): AiGateway {
+  let failures = 0;
+  function unavailable(task: string): never {
+    if (task !== "explain") failures++;
+    throw new AiUnavailableError("No cached answer for " + task);
+  }
   return {
-    understandBatch: parts[0].understandBatch,
-    linkReports: parts[1].linkReports,
-    deriveIncident: parts[2].deriveIncident,
-    explainPlan: existsSync(explain) ? (await import(explain.href)).explainPlan : undefined,
+    generateJson: async req => unavailable(req.task),
+    embed: async () => unavailable("embed"),
+    stats: () => ({ live_calls: 0, failures, degraded: failures > 0, last_model: null }),
   };
 }
-export async function liveDependencies(data: LoadedData): Promise<Dependencies> {
-  const missing = [...coreModules, "./ai/gateway.ts", "./ai/cache.ts"].filter(
-    (p) => !existsSync(moduleURL(p)),
-  );
-  if (missing.length)
-    throw Error("Merge the T2–5 modules before starting the live server: " + missing.join(", "));
-  const { createLiveGateway } = await import(moduleURL("./ai/gateway.ts").href);
-  const { ItemCache } = await import(moduleURL("./ai/cache.ts").href);
+
+// Visitors share one rate budget, but a failure in one session must not mark another session's plan stale.
+export function sessionGateway(shared: AiGateway): AiGateway {
+  const stats = { live_calls: 0, failures: 0, last_model: null as string | null, degraded: false };
+  async function tracked<R>(work: Promise<R>): Promise<R> {
+    try {
+      const result = await work;
+      stats.live_calls++;
+      stats.degraded = false;
+      stats.last_model = shared.stats().last_model;
+      return result;
+    } catch (error) {
+      stats.failures++;
+      stats.degraded = true;
+      throw error;
+    }
+  }
+  return {
+    generateJson: req => tracked(shared.generateJson(req)),
+    embed: async texts => texts.length ? tracked(shared.embed(texts)) : [],
+    stats: () => ({ ...stats }),
+  };
+}
+
+export function liveDependencies(data: LoadedData): Dependencies {
+  const shared = process.env.GEMINI_API_KEY ? createLiveGateway() : null;
   return {
     data,
-    ai: createLiveGateway(),
+    ai: shared ?? cacheOnlyGateway(),
+    openAi: () => shared ? sessionGateway(shared) : cacheOnlyGateway(),
     cache: new ItemCache(CONFIG.CACHE_FILE, { write: process.env.AI_CACHE_WRITE === "1" }),
-    pipeline: await loadPipeline(),
   };
 }

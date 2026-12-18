@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Engine } from "../src/engine.ts";
+import { ItemCache } from "../src/ai/cache.ts";
 import { loadData } from "../src/data.ts";
 import { tagAi } from "./helpers/tag-ai.ts";
 import { P1, raw, resource } from "./helpers/fixtures.ts";
 
 test("typed reports cannot inherit a scripted cache hit, even with the same text", async () => {
   const ai = tagAi(),
-    cache = { hits: 0 };
+    cache = new ItemCache(null, { write: false });
   const calls: { ids: string[]; cached: boolean }[] = [];
   const read = ai.pipeline.understandBatch;
   ai.pipeline.understandBatch = async (...args) => {

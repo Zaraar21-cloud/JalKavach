@@ -31,7 +31,7 @@ Use Node 24 or newer. Run `npm ci`, `npm run check` and `npm test`. Tests use sy
 
 **Console contract** • Load `app.js` as a module. Export `render(state, actions)` from `views.js`. Use `await actions.post("/api/...", body)`, `await actions.refresh()` and `await actions.exportAudit()`. A stale decision refreshes the screen and rejects with `error.status === 409`.
 
-**Live integration** • Merge the T2–5 modules, T10 explanation layer and console before the live demo. Copy .env.example to a private .env and set the server-side key. Run `npm run smoke` to verify models, then `npm start` on port 3000. The server refuses to start without the required AI modules. Use the Render blueprint only after integration. Supply the key via host settings and verify /healthz and the actual report workflow from another device.
+**Live integration** • Merge the T2–5 modules, T10 explanation layer and console before the live demo. Copy .env.example to a private .env and set the server-side key. Run `npm run smoke` to verify models, then `npm start` on port 3000. Without a key, `npm start` still replays the scripted night and both sample replies from data/ai-cache.json, while typed reports show as not processed. Use the Render blueprint only after integration. Supply the key via host settings and verify /healthz and the actual report workflow from another device.
 
 ## Project skills
 

@@ -20,7 +20,7 @@ export function previewEngine() {
   ai.pipeline.linkReports = async (...args) =>
     (await linkReports(...args)).map((l) => ({ ...l, source: "rule" as const }));
   return new Engine({
-    ai: { stats: () => ({ last_model: "Offline fixture", live_calls: 0, failures: 0, degraded: false }) },
+    ai: { ...ai, stats: () => ({ last_model: "Offline fixture", live_calls: 0, failures: 0, degraded: false }) },
     cache: null,
     pipeline: ai.pipeline,
     data: {
