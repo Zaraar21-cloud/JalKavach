@@ -1,0 +1,54 @@
+[
+  {
+    "zone": "Chaderghat",
+    "readings": [
+      {
+        "at": 0,
+        "level": "knee"
+      },
+      {
+        "at": 20,
+        "level": "waist"
+      }
+    ],
+    "offline_from": null
+  },
+  {
+    "zone": "Malakpet",
+    "readings": [
+      {
+        "at": 0,
+        "level": "waist"
+      }
+    ],
+    "offline_from": 10
+  },
+  {
+    "zone": "Moosarambagh",
+    "readings": [
+      {
+        "at": 0,
+        "level": "waist"
+      },
+      {
+        "at": 10,
+        "level": "chest"
+      },
+      {
+        "at": 28,
+        "level": "knee"
+      }
+    ],
+    "offline_from": null
+  },
+  {
+    "zone": "Amberpet",
+    "readings": [
+      {
+        "at": 0,
+        "level": "ankle"
+      }
+    ],
+    "offline_from": null
+  }
+]

@@ -1,0 +1,209 @@
+[
+  {
+    "id": "chaderghat",
+    "name": "Chaderghat",
+    "zone": "Chaderghat",
+    "lat": 17.376,
+    "lng": 78.49,
+    "aliases": [
+      "chaderghat",
+      "Chadarghat"
+    ],
+    "kind": "locality"
+  },
+  {
+    "id": "chaderghat-huts",
+    "name": "Chaderghat riverside huts",
+    "zone": "Chaderghat",
+    "lat": 17.379,
+    "lng": 78.495,
+    "aliases": [
+      "chaderghat riverside huts",
+      "riverside huts",
+      "river huts"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "shanti-home",
+    "name": "Shanti old-age home",
+    "zone": "Chaderghat",
+    "lat": 17.374,
+    "lng": 78.496,
+    "aliases": [
+      "shanti old-age home",
+      "Shanti old age home",
+      "old age home",
+      "Chaderghat bridge"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "chaderghat-market",
+    "name": "Chaderghat Market",
+    "zone": "Chaderghat",
+    "lat": 17.382,
+    "lng": 78.488,
+    "aliases": [
+      "chaderghat market",
+      "Chadarghat market"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "malakpet",
+    "name": "Malakpet",
+    "zone": "Malakpet",
+    "lat": 17.373,
+    "lng": 78.502,
+    "aliases": [
+      "malakpet",
+      "Malakpet area"
+    ],
+    "kind": "locality"
+  },
+  {
+    "id": "malakpet-depot",
+    "name": "Malakpet bus depot",
+    "zone": "Malakpet",
+    "lat": 17.378,
+    "lng": 78.501,
+    "aliases": [
+      "malakpet bus depot",
+      "bus depot",
+      "Malakpet bus depot back lane",
+      "behind the bus depot"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "malakpet-station",
+    "name": "Malakpet station",
+    "zone": "Malakpet",
+    "lat": 17.367,
+    "lng": 78.501,
+    "aliases": [
+      "malakpet station",
+      "Malakpet railway station"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "malakpet-park",
+    "name": "Malakpet Park",
+    "zone": "Malakpet",
+    "lat": 17.375,
+    "lng": 78.508,
+    "aliases": [
+      "malakpet park",
+      "Malakpet gardens"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "moosarambagh",
+    "name": "Moosarambagh",
+    "zone": "Moosarambagh",
+    "lat": 17.37,
+    "lng": 78.514,
+    "aliases": [
+      "moosarambagh",
+      "Musarambagh",
+      "Moosarambag"
+    ],
+    "kind": "locality"
+  },
+  {
+    "id": "moosarambagh-lane4",
+    "name": "Moosarambagh Lane 4",
+    "zone": "Moosarambagh",
+    "lat": 17.375,
+    "lng": 78.514,
+    "aliases": [
+      "moosarambagh lane 4",
+      "lane 4",
+      "lane number 4",
+      "Moosarambagh lane number 4",
+      "lane four"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "moosarambagh-lane5",
+    "name": "Moosarambagh Lane 5",
+    "zone": "Moosarambagh",
+    "lat": 17.375,
+    "lng": 78.51545,
+    "aliases": [
+      "moosarambagh lane 5",
+      "lane 5",
+      "lane number 5",
+      "lane five"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "sai-residency",
+    "name": "Sai Residency",
+    "zone": "Moosarambagh",
+    "lat": 17.371,
+    "lng": 78.521,
+    "aliases": [
+      "sai residency",
+      "Sai Residency Moosarambagh",
+      "Sai apartments"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "amberpet",
+    "name": "Amberpet",
+    "zone": "Amberpet",
+    "lat": 17.39,
+    "lng": 78.516,
+    "aliases": [
+      "amberpet",
+      "Entire Amberpet",
+      "Amberpet area"
+    ],
+    "kind": "locality"
+  },
+  {
+    "id": "amberpet-school",
+    "name": "Amberpet government school shelter",
+    "zone": "Amberpet",
+    "lat": 17.388,
+    "lng": 78.51,
+    "aliases": [
+      "amberpet government school shelter",
+      "government school",
+      "school shelter",
+      "Amberpet school"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "amberpet-hall",
+    "name": "Amberpet community hall",
+    "zone": "Amberpet",
+    "lat": 17.396,
+    "lng": 78.515,
+    "aliases": [
+      "amberpet community hall",
+      "Amberpet hall"
+    ],
+    "kind": "landmark"
+  },
+  {
+    "id": "amberpet-clinic",
+    "name": "Amberpet clinic",
+    "zone": "Amberpet",
+    "lat": 17.386,
+    "lng": 78.522,
+    "aliases": [
+      "amberpet clinic",
+      "Amberpet health centre"
+    ],
+    "kind": "landmark"
+  }
+]

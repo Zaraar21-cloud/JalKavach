@@ -1,0 +1,62 @@
+[
+  {
+    "id": "boat-1",
+    "kind": "boat",
+    "name": "Boat 1",
+    "capacity": 8,
+    "lat": 17.378,
+    "lng": 78.494,
+    "zone": "Chaderghat",
+    "available_from": 0,
+    "status": "available",
+    "incident_id": null
+  },
+  {
+    "id": "boat-2",
+    "kind": "boat",
+    "name": "Boat 2",
+    "capacity": 8,
+    "lat": 17.378,
+    "lng": 78.494,
+    "zone": "Chaderghat",
+    "available_from": 0,
+    "status": "available",
+    "incident_id": null
+  },
+  {
+    "id": "boat-3",
+    "kind": "boat",
+    "name": "Boat 3",
+    "capacity": 8,
+    "lat": 17.388,
+    "lng": 78.512,
+    "zone": "Amberpet",
+    "available_from": 28,
+    "status": "available",
+    "incident_id": null
+  },
+  {
+    "id": "team-1",
+    "kind": "team",
+    "name": "Team 1",
+    "capacity": 15,
+    "lat": 17.378,
+    "lng": 78.494,
+    "zone": "Chaderghat",
+    "available_from": 0,
+    "status": "available",
+    "incident_id": null
+  },
+  {
+    "id": "team-2",
+    "kind": "team",
+    "name": "Team 2",
+    "capacity": 15,
+    "lat": 17.388,
+    "lng": 78.512,
+    "zone": "Amberpet",
+    "available_from": 0,
+    "status": "available",
+    "incident_id": null
+  }
+]

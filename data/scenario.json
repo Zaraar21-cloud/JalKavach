@@ -1,0 +1,202 @@
+[
+  {
+    "id": "r019",
+    "channel": "call",
+    "sender_id": "c-50",
+    "text": "I am at Chaderghat riverside huts. Ten people are trapped in waist-deep water. Please send a boat.",
+    "sent_at": 2,
+    "received_at": 2
+  },
+  {
+    "id": "r020",
+    "channel": "app",
+    "sender_id": "a-09",
+    "text": "At Chaderghat riverside huts I see 10 people stuck. Water is waist deep, we need rescue.",
+    "sent_at": 3,
+    "received_at": 3,
+    "gps": {
+      "lat": 17.379,
+      "lng": 78.495
+    }
+  },
+  {
+    "id": "r021",
+    "channel": "field",
+    "sender_id": "f-02",
+    "text": "Field unit 2 at Amberpet government school shelter. 15 trapped including children. Chest deep water, rescue needed.",
+    "sent_at": 4,
+    "received_at": 4
+  },
+  {
+    "id": "r022",
+    "channel": "call",
+    "sender_id": "c-61",
+    "text": "I am inside Amberpet government school shelter with 15 people including children. Water is up to our chests. Send a boat.",
+    "sent_at": 5,
+    "received_at": 5
+  },
+  {
+    "id": "r003",
+    "channel": "social",
+    "sender_id": "s-90",
+    "text": "BREAKING!!! Entire Amberpet under 10 feet water, hundreds missing, share max!!!",
+    "sent_at": 6,
+    "received_at": 6
+  },
+  {
+    "id": "r012",
+    "channel": "social",
+    "sender_id": "s-91",
+    "text": "BREAKING!!! Entire Amberpet under 10 feet water, hundreds missing, share max!!!",
+    "sent_at": 7,
+    "received_at": 7
+  },
+  {
+    "id": "r004",
+    "channel": "sms",
+    "sender_id": "m-33",
+    "text": "Help. My grandmother cannot walk and water is at our door. 8 of us are stuck.",
+    "sent_at": 8,
+    "received_at": 8
+  },
+  {
+    "id": "r013",
+    "channel": "whatsapp",
+    "sender_id": "w-40",
+    "text": "BREAKING!!! Entire Amberpet under 10 feet water, hundreds missing, share max!!!",
+    "sent_at": 8,
+    "received_at": 8
+  },
+  {
+    "id": "r014",
+    "channel": "whatsapp",
+    "sender_id": "w-41",
+    "text": "BREAKING!!! Entire Amberpet under 10 feet water, hundreds missing, share max!!!",
+    "sent_at": 9,
+    "received_at": 9
+  },
+  {
+    "id": "r005",
+    "channel": "app",
+    "sender_id": "a-02",
+    "text": "We need evacuation at Shanti old-age home near Chaderghat bridge. 20 elderly residents here, knee-deep water.",
+    "sent_at": 10,
+    "received_at": 10,
+    "gps": {
+      "lat": 17.374,
+      "lng": 78.496
+    }
+  },
+  {
+    "id": "r015",
+    "channel": "social",
+    "sender_id": "s-92",
+    "text": "BREAKING!!! Entire Amberpet under 10 feet water, hundreds missing, share max!!!",
+    "sent_at": 11,
+    "received_at": 11
+  },
+  {
+    "id": "r006",
+    "channel": "call",
+    "sender_id": "c-19",
+    "text": "I can see 20 residents at Shanti old age home, Chaderghat bridge. The water is knee deep. Please evacuate them.",
+    "sent_at": 12,
+    "received_at": 12
+  },
+  {
+    "id": "r023",
+    "channel": "sms",
+    "sender_id": "m-70",
+    "text": "At 12:05 am water entered the ground floor of the riverside huts in Chaderghat.",
+    "sent_at": 13,
+    "received_at": 13
+  },
+  {
+    "id": "r007",
+    "channel": "sms",
+    "sender_id": "m-33",
+    "text": "We are in Malakpet, behind the bus depot.",
+    "sent_at": 14,
+    "received_at": 14
+  },
+  {
+    "id": "r024",
+    "channel": "sms",
+    "sender_id": "m-80",
+    "text": "Hello, is this helpline working?",
+    "sent_at": 15,
+    "received_at": 15
+  },
+  {
+    "id": "r011",
+    "channel": "field",
+    "sender_id": "f-01",
+    "text": "Field unit 1: Malakpet bus depot back lane waist deep, about 8 people including an elderly woman need evacuation.",
+    "sent_at": 16,
+    "received_at": 16
+  },
+  {
+    "id": "r001",
+    "channel": "whatsapp",
+    "sender_id": "w-11",
+    "text": "Moosarambagh lane 4 lo neellu intloki vachesayi. 3 families terrace meeda unnaru. Please boat pampandi.",
+    "sent_at": 18,
+    "received_at": 18
+  },
+  {
+    "id": "r002",
+    "channel": "call",
+    "sender_id": "c-07",
+    "text": "Moosarambagh lane number 4 se bol raha hoon, chhat par 12 log phanse hain, paani seene tak hai, jaldi boat bhejo.",
+    "sent_at": 20,
+    "received_at": 20
+  },
+  {
+    "id": "r018",
+    "channel": "call",
+    "sender_id": "c-23",
+    "text": "Moosarambagh lane 5, 3 people on the roof of the corner house, water chest high.",
+    "sent_at": 21,
+    "received_at": 21
+  },
+  {
+    "id": "r016",
+    "channel": "call",
+    "sender_id": "c-30",
+    "text": "Sai Residency Moosarambagh ground floor, 5 of us trapped, water waist high.",
+    "sent_at": 22,
+    "received_at": 22
+  },
+  {
+    "id": "r008",
+    "channel": "whatsapp",
+    "sender_id": "w-11",
+    "text": "3rd time I am messaging!! Lane 4 Moosarambagh, still no boat!",
+    "sent_at": 24,
+    "received_at": 24
+  },
+  {
+    "id": "r017",
+    "channel": "whatsapp",
+    "sender_id": "w-52",
+    "text": "Sai Residency second floor, my family is safe, we do not need help.",
+    "sent_at": 26,
+    "received_at": 26
+  },
+  {
+    "id": "r009",
+    "channel": "call",
+    "sender_id": "c-41",
+    "text": "Moosarambagh lane 4, water has gone down now, the families came down, we are fine.",
+    "sent_at": 30,
+    "received_at": 30
+  },
+  {
+    "id": "r010",
+    "channel": "sms",
+    "sender_id": "m-52",
+    "text": "Lane 4 Moosarambagh, children stuck on roof, water chest high.",
+    "sent_at": 5,
+    "received_at": 35
+  }
+]
