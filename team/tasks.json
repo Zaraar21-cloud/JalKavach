@@ -1,0 +1,126 @@
+[
+  [
+    "Zaraar",
+    "09:45",
+    [],
+    "Scaffold, shared types and simulation data",
+    "Share types, config and a PublicState example first. Validate data, geo and fixture tests. Keep one package lock."
+  ],
+  [
+    "Teja",
+    "09:45",
+    [
+      1
+    ],
+    "Gemini gateway and cache",
+    "Share FakeAi and gateway exports. Prove cache hits offline. Report live smoke outcome separately without keys."
+  ],
+  [
+    "Teja",
+    "11:00",
+    [
+      2
+    ],
+    "Read and locate",
+    "Validate multilingual reports against known places. Missing locations stay unplaced and raw text survives outages."
+  ],
+  [
+    "Teja",
+    "11:00",
+    [
+      3
+    ],
+    "Match and reconcile",
+    "Link r001 and r002, isolate r018, group forwards and reject unrelated reconciliation IDs."
+  ],
+  [
+    "Teja",
+    "11:00",
+    [
+      4
+    ],
+    "Evidence, claims and urgency",
+    "Prove five forwards count once, r010 cannot undo r009 and partial r017 stays disputed."
+  ],
+  [
+    "Zaraar, Sriram",
+    "11:00",
+    [
+      1,
+      3,
+      4,
+      5
+    ],
+    "Report to map",
+    "Zaraar owns engine, API, sessions and app.js. Sriram starts step 5 immediately with fixture data in index.html, views.js and style.css. Show extraction, score and pin for typed input. Verify isolation and r004 → r007."
+  ],
+  [
+    "Zaraar",
+    "12:15",
+    [
+      5,
+      6
+    ],
+    "Coverage planner",
+    "Prove first coverage within bands, the urgency exception and the waiting list with deterministic tests."
+  ],
+  [
+    "Zaraar, Sriram",
+    "12:15",
+    [
+      6,
+      7
+    ],
+    "Officer actions and approval",
+    "Zaraar checks revisions and logs actions. Sriram renders pending decisions. Double approval succeeds once and returns 409 on stale retry without a second mutation."
+  ],
+  [
+    "Zaraar, Sriram",
+    "12:15",
+    [
+      8
+    ],
+    "Verification and replanning",
+    "Zaraar runs both reply outcomes. Sriram displays old and new proposals. Approved boats stay locked. Disputed all-clears never close automatically."
+  ],
+  [
+    "Teja, Zaraar",
+    "12:45",
+    [
+      2,
+      9
+    ],
+    "Grounded explanations",
+    "Teja implements explain.ts and guards invented numbers. Zaraar wires the engine. Exercise fallback and show plan time."
+  ],
+  [
+    "Teja",
+    "13:15",
+    [
+      4,
+      7,
+      9
+    ],
+    "Measured outcomes",
+    "Give Sriram observed match, coverage and safety results with denominators. Omit unmeasured claims if cut."
+  ],
+  [
+    "Sriram, Zaraar, Teja",
+    "13:40",
+    [
+      6
+    ],
+    "Deployment, demo and submission",
+    "Start after the first working slice. Zaraar deploys and submits both forms. Teja warms cache and verifies results. Sriram tests on a second device, prepares README and records the demo. Freeze by 13:15. Confirm links and both receipts."
+  ],
+  [
+    "Teja, Zaraar, Sriram",
+    "Stretch",
+    [
+      10,
+      12
+    ],
+    "Optional voice and photos",
+    "Leave parked unless core, deployment and submission materials are ready before freeze. Teja owns extraction, Zaraar the endpoint and Sriram the picker. Use simulated media only."
+  ]
+]

@@ -1,0 +1,32 @@
+name: Assign NeeruSignal tasks on check-in
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  issues: write
+jobs:
+  assign:
+    if: >-
+      github.repository == 'Zaraar21-cloud/NeeruSignal' &&
+      github.event.issue.number == 1 &&
+      (github.actor == 'charan27teja' || github.actor == 'PeliyaSriram') &&
+      (startsWith(github.event.comment.body, 'START |') || startsWith(github.event.comment.body, 'ACK |'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Add only the commenter to their task issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          case "${GITHUB_ACTOR,,}" in
+            charan27teja) issues="3 4 5 6 11 12 13 14" ;;
+            peliyasriram) issues="7 9 10 13 14" ;;
+            *) exit 1 ;;
+          esac
+          for number in $issues; do
+            logins=$(gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/assignees" \
+              -f "assignees[]=$GITHUB_ACTOR" --jq '.assignees[].login')
+            grep -Fxiq "$GITHUB_ACTOR" <<< "$logins" || { echo "Accept the invitation and check in again."; exit 1; }
+            echo "Assigned #$number to $GITHUB_ACTOR"
+          done

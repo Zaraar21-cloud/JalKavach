@@ -1,0 +1,1 @@
+Read AGENTS.md and START-HERE.md before editing. Use the same role and handoff protocol as the other agents. The shared issue is https://github.com/Zaraar21-cloud/NeeruSignal/issues/1. Check your actual logged-in account before posting. Do not impersonate other teammates.
