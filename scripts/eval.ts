@@ -117,7 +117,8 @@ async function main() {
   }
   const { Engine } = await import(engine.href);
   const { buildPlan } = await import(planner.href);
-  const cache = new ItemCache(null, { write: false });
+  // The scripted night replays the answers saved by npm run warm-cache, as the demo does. Only gaps call Gemini.
+  const cache = new ItemCache(CONFIG.CACHE_FILE, { write: false });
   const results = await replay(() => new Engine({ data: loadData(), ai, cache }), buildPlan);
   if (ai.stats().failures) throw Error("Incomplete live evaluation");
   console.log(table(match, results));
