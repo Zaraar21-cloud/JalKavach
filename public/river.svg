@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 208" fill="none">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#e7f4ff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+ <linearGradient id="water" x2=".2" y2="1"><stop stop-color="#addaf6"/><stop offset="1" stop-color="#e6f6ff"/></linearGradient>
+ <g id="tower" fill="#83adcb"><path d="M-5 0v-30h-2v-4h2v-7h-2v-4h3v-7h-2q-1-5 6-10 7 5 6 10H4v7h3v4H5v7h2v4H5V0z"/><path stroke="#83adcb" d="M0-62v-6"/></g>
+ <g id="trees" fill="#92c5ba"><circle cx="0" cy="0" r="16"/><circle cx="15" cy="-9" r="15"/><circle cx="32" cy="0" r="16"/><circle cx="53" cy="-4" r="14"/><circle cx="69" cy="0" r="9"/></g>
+</defs>
+<path fill="url(#sky)" d="M0 0h480v122H0z"/>
+<circle cx="356" cy="60" r="31" fill="#ffd4a2"/>
+<path fill="#fff" d="M300 56q10-10 20-6 10-17 32 0 12-2 19 6zM35 37q8-7 17-6 16-17 37 1 10-1 18 5z"/>
+<path fill="#cce2f3" d="M0 58h25V47h17v30h29V57h27v22h21V63h11V40h11v34h11V60h12V43h32v42h21V61h26v14h35V59h16V42h15v19h15v25h19V73h20V64h19v23h12V48h20v31h12V64h28V46h26v70H0z"/>
+<g transform="translate(94 102)"><use href="#tower" x="-22"/><use href="#tower" x="22"/><path fill="#83adcb" fill-rule="evenodd" d="M-23 0v-37h46V0zM-12 0v-13Q-12-21 0-26 12-21 12-13V0zM-15-29v-4h5v4zm12 0v-4h6v4zm13 0v-4h5v4z"/></g>
+<path fill="#92bcd9" d="M201 90h97V79h35V66h19v28h44V70h20V54h15v22h11V62h15v28h23v18H201z"/>
+<g stroke="#447293" stroke-width="1.8" stroke-linecap="round"><path d="M232 29q5 0 7 4 2-4 7-4M250 21q4 0 5 3 2-3 5-3M378 32q3 0 5 3 2-3 5-3"/></g>
+<use href="#trees" y="102"/><use href="#trees" x="129" y="106"/><use href="#trees" x="362" y="103"/><use href="#trees" x="454" y="95"/>
+<path fill="url(#water)" d="M0 103q125 5 219 0t261 0v105H0z"/>
+<path stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity=".8" d="M16 114h48m-23 8h69m16-10h23m181 6h59m-27 9h50m-10-16h63M33 178h41m-21-17h51m281 31h39m-53-25h83m-93-21h32M146 196h94m45-8h24"/>
+<g fill="#fff" opacity=".95"><path d="M0 156q76 2 191-25l84 22Q150 159 12 208H0q91-45 166-55Q72 163 0 156Z"/><path d="M32 208q109-52 215-46-100 8-175 46Z"/></g>
+</svg>

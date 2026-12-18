@@ -3,52 +3,49 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#e9eff4" />
-    <meta name="description" content="Simulated flood officer console for the Musi River, Hyderabad." />
-    <title>JalKavach | Flood officer console</title>
+    <meta name="theme-color" content="#ffffff" />
+    <meta
+      name="description"
+      content="Request flood assistance, coordinate rescue crews and track boat capacity with JalKavach."
+    />
+    <title>JalKavach · Flood response</title>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <div id="map" role="region" aria-label="Flood map of the Musi River"></div>
-
-    <header class="top">
-      <h1 class="brand"><svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><use href="/icons.svg#mark" /></svg>JalKavach</h1>
-      <div class="tags">
-        <span class="tag">Simulation</span>
-        <button id="ai" class="tag tag-ai" type="button" aria-expanded="false" aria-controls="pop"></button>
+    <div id="splash" role="status">
+      <div>
+        <img src="/mark.svg" alt="" width="86" height="90" /><strong>JalKavach</strong>
+        <div class="tide"></div>
+        <span>Opening the rescue map…</span>
       </div>
-      <div class="clock">
-        <button id="reset" class="round round-quiet" type="button" aria-label="Start over" hidden></button>
-        <time id="clock">00:00</time>
-        <button id="play" class="round round-ink" type="button" aria-label="Start"></button>
-      </div>
-      <div class="night" aria-hidden="true"><i id="night"></i></div>
-    </header>
-
-    <ul id="zones" class="zones" aria-label="Water level by zone"></ul>
-
-    <div class="tools">
-      <button id="layers" class="round" type="button" aria-label="Map layers" aria-expanded="false" aria-controls="pop"></button>
-      <button id="center" class="round" type="button" aria-label="Show whole area"></button>
     </div>
-    <div id="pop" class="pop" hidden></div>
-
-    <aside id="panel" class="panel" aria-labelledby="panel-title" inert>
-      <div class="panel-grip" aria-hidden="true"></div>
-      <header class="panel-head">
-        <h2 id="panel-title" tabindex="-1"></h2>
-        <button id="panel-close" class="round round-quiet" type="button" aria-label="Close"></button>
-      </header>
-      <div id="panel-body" class="panel-body"></div>
-    </aside>
-
-    <section id="dock" class="dock" aria-label="Next decision"></section>
-    <nav id="nav" class="nav" aria-label="Sections"></nav>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <noscript>JalKavach needs JavaScript.</noscript>
-    <script type="module" src="./app.js"></script>
+    <header id="top">
+      <a href="/" class="brand"><img src="/mark.svg" alt="" width="40" height="42" />JalKavach</a>
+      <nav aria-label="Workspace" id="roles"></nav>
+      <div id="account"></div>
+    </header>
+    <main>
+      <div id="atlas">
+        <div id="map" aria-label="Rescue map"></div>
+        <div id="scope"></div>
+        <div id="controls"></div>
+        <div id="legend"></div>
+        <div id="pinbar"></div>
+        <a class="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+          >© OpenStreetMap contributors</a
+        >
+      </div>
+      <section id="panel" aria-label="Rescue desk">
+        <div id="nav"></div>
+        <div id="content"></div>
+      </section>
+    </main>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <noscript>Enable JavaScript for JalKavach. In India, call 112 for emergency assistance.</noscript>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

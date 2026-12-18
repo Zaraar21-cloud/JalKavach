@@ -1,4 +1,8 @@
 tmp/
+var/
+*.sqlite*
+.taste-skill/
+.agents/skills/taste-skill/
 node_modules/
 .env
 .env.*

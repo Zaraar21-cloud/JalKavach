@@ -53,9 +53,4 @@ export function previewApp() {
   app.get(["/", "/example.json"], async (_req, res) => res.json(await sample()));
   return app;
 }
-if (import.meta.main) {
-  const port = Number(process.env.PORT ?? 3100);
-  previewApp().listen(port, "127.0.0.1", () =>
-    console.log("Offline UI fixture only • http://127.0.0.1:" + port + "/example.json"),
-  );
-}
+if (import.meta.main) await import("../src/start.ts");

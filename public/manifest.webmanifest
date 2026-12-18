@@ -1,0 +1,9 @@
+{
+  "name": "JalKavach",
+  "short_name": "JalKavach",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f6fbff",
+  "theme_color": "#ffffff",
+  "icons": [{ "src": "/mark.svg", "type": "image/svg+xml", "sizes": "any" }]
+}

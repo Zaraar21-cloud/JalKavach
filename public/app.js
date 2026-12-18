@@ -1,65 +1,59 @@
-// Keep the browser transport independently testable while the console is developed.
-export function createClient(render, session, request = fetch, message = () => {}) {
-  const headers = { "x-session-id": session };
-  let sequence = 0;
-  async function refresh() {
-    const ticket = ++sequence;
-    try {
-      const response = await request("/api/state", { headers, cache: "no-store" });
-      if (!response.ok) throw new Error("Unable to load simulation");
-      const state = await response.json();
-      if (ticket === sequence) render(state, actions);
-    } catch (error) {
-      if (ticket === sequence) message("Connection lost. Trying again.");
-      console.error(error);
-    }
-  }
-  const actions = {
-    async post(path, body = {}) {
-      if (!path.startsWith("/api/")) throw new Error("Expected /api/ path");
-      ++sequence;
-      const response = await request(path, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const result = await response.json();
-      if (response.ok || response.status === 409) await refresh();
-      if (!response.ok) {
-        message(result.error);
-        throw Object.assign(new Error(result.error), { status: response.status });
-      }
-      return result;
-    },
-    async exportAudit() {
-      const response = await request("/api/audit/export", { headers });
-      if (!response.ok) throw new Error("Audit export failed");
-      const url = URL.createObjectURL(await response.blob());
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "jalkavach-audit.json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-    refresh,
-  };
-  return actions;
-}
+import { start } from "./views.js";
 
-if (typeof window !== "undefined") {
-  const { render, notify } = await import("./views.js");
-  const key = "jalkavach.session";
-  let session = localStorage.getItem(key);
-  if (!session || !/^[A-Za-z0-9-]{8,64}$/.test(session)) {
-    session = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
-      n.toString(16).padStart(2, "0"),
-    ).join("");
-    localStorage.setItem(key, session);
-  }
-  const actions = createClient(render, session, fetch, notify);
-  async function poll() {
-    await actions.refresh();
-    setTimeout(poll, 1500);
-  }
-  void poll();
+const role =
+  location.pathname === "/admin" ? "admin" : location.pathname === "/operator" ? "operator" : "resident";
+const sessionKey = "jal.resident";
+const key = "jal." + role + ".access";
+const random = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
+let session = localStorage.getItem(sessionKey);
+if (!/^[a-f0-9]{48}$/.test(session)) localStorage.setItem(sessionKey, (session = random()));
+const api = {
+  role,
+  get token() {
+    return sessionStorage.getItem(key);
+  },
+  set token(v) {
+    if (v) sessionStorage.setItem(key, v);
+    else sessionStorage.removeItem(key);
+  },
+  async request(path, body) {
+    const headers = { "x-session-id": session };
+    if (this.token && role !== "resident") headers.authorization = "Bearer " + this.token;
+    if (body) headers["Content-Type"] = "application/json";
+    let response;
+    try {
+      response = await fetch("/api/" + path, {
+        method: body ? "POST" : "GET",
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(13000),
+      });
+    } catch {
+      throw Error("Connection lost. Check the latest status before retrying.");
+    }
+    const result = await response.json();
+    if (path === "mine") this.deskActive = response.headers.get("X-Desk-Active") === "yes";
+    if (!response.ok)
+      throw Object.assign(Error(result.error || "Please try again."), { status: response.status });
+    return result;
+  },
+};
+const ready = performance.now();
+try {
+  await start(api);
+} catch (error) {
+  console.error(error);
+  const msg = document.createElement("p");
+  msg.textContent = "The desk could not open. Reload to retry. In India, call 112 for emergency help.";
+  document.querySelector("#content").append(msg);
 }
+const splash = document.querySelector("#splash");
+setTimeout(
+  () => {
+    splash.classList.add("done");
+    setTimeout(() => splash.remove(), 450);
+  },
+  matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(0, 1000 - (performance.now() - ready)),
+);

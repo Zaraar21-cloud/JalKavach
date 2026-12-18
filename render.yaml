@@ -9,5 +9,5 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
-      - key: GEMINI_API_KEY
+      - key: JALKAVACH_ADMIN_KEY
         sync: false

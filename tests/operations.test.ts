@@ -1,0 +1,141 @@
+import { test, type TestContext } from "node:test";
+import { strict as assert } from "node:assert";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { operations } from "../src/operations.ts";
+import { listen } from "./helpers/app.ts";
+
+const point = { lat: 17.38, lng: 78.5 };
+const secret = () => randomBytes(18).toString("hex");
+const password = secret();
+const report = { point, place: "Bridge", people: 4, priority: "urgent", phone: "", details: "Test only" };
+function client(base: string, key = secret()) {
+  let auth = "";
+  return async (path: string, body?: unknown, status = 200) => {
+    const res = await fetch(base + "/api/" + path, {
+      method: body ? "POST" : "GET",
+      headers: { "x-session-id": key, "Content-Type": "application/json", Authorization: auth },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const result = await res.json();
+    assert.equal(res.status, status, path + " " + (result.error ?? ""));
+    if (result.token) auth = "Bearer " + result.token;
+    return result;
+  };
+}
+async function desk(t: TestContext) {
+  const app = operations({ file: ":memory:", adminKey: password });
+  t.after(() => app.locals.close());
+  const url = await listen(app);
+  const admin = client(url);
+  await admin("login", { role: "admin", password });
+  return { admin, url, visitor: client(url) };
+}
+
+test("staff and resident scopes, report warning radius, stale review and no scenario endpoints", async (t) => {
+  const { url, admin, visitor } = await desk(t);
+  const outsider = client(url);
+  await outsider("desk", undefined, 401);
+  await outsider("scenario/start", {}, 404);
+  await outsider("login", { role: "admin", password, setup: true }, 403);
+  await outsider("reports", { ...report, point: { ...point, lat: 92 } }, 400);
+  const { id } = await visitor("reports", report, 201);
+  await visitor("reports", report, 409);
+  assert.deepEqual(await outsider("mine"), []);
+  await outsider("cases/" + id + "/cancel", {}, 404);
+  assert.deepEqual(await outsider("nearby", point), { count: 1 });
+  assert.deepEqual(await outsider("nearby", { ...point, lat: 18 }), { count: 0 });
+  const c = (await admin("desk")).cases[0];
+  assert.ok(!("owner" in c));
+  const review = { priority: "standard", updated: c.updated };
+  await admin("cases/" + id + "/review", review);
+  await admin("cases/" + id + "/review", review, 409);
+  await visitor("cases/" + id + "/cancel", {});
+  assert.deepEqual(await outsider("nearby", point), { count: 0 });
+  await admin("logout", {});
+  await admin("desk", undefined, 401);
+});
+
+test("8-seat boat picks up four and reroutes, with double booking and stale boarding rejected", async (t) => {
+  const { url, admin, visitor } = await desk(t);
+  const a = (await visitor("reports", report, 201)).id;
+  const b = (await client(url)("reports", { ...report, place: "School", priority: "critical", people: 6 }, 201))
+    .id;
+  for (const name of ["Alpha", "Bravo"])
+    await admin("units", { name, capacity: 8, kind: "boat", point, password }, 201);
+  const { cases, units } = await admin("desk");
+  assert.equal(cases[0].id, b);
+  assert.ok(!("auth" in units[0]));
+  const crew = client(url);
+  await crew("login", { name: "Alpha", password, role: "operator" });
+  const act = "units/" + units[0].id + "/action",
+    other = "units/" + units[1].id + "/action";
+  const assign = (caseId: string, seats: number) => ({ action: "assign", caseId, seats, first: true });
+  await crew(act, assign(a, 4), 403);
+  await crew(other, { action: "position", point, source: "gps" }, 403);
+  await admin(act, assign(a, 4));
+  await admin(other, assign(a, 1), 409);
+  const stamp = (await admin("desk")).cases.find((c: { id: string }) => c.id === a).updated;
+  const route = { action: "route", caseId: a, via: [{ lat: 17.381, lng: 78.501 }], updated: stamp };
+  await crew(act, route, 403);
+  await admin(act, route);
+  await admin(act, route, 409);
+  const withRoute = await crew("desk");
+  assert.deepEqual(withRoute.units[0].stops[0].via, route.via);
+  const passed = { action: "passed", caseId: a, updated: withRoute.cases[0].updated };
+  await crew(act, passed);
+  await crew(act, passed, 409);
+  assert.deepEqual(
+    (await crew("desk")).cases.map((c: { id: string }) => c.id),
+    [a],
+  );
+  await visitor("cases/" + a + "/cancel", {}, 409);
+  const pickup = { action: "pickup", caseId: a, people: 4, picked: 0 };
+  await crew(act, pickup, 409);
+  await crew(act, { action: "arrive", caseId: a });
+  await crew(act, pickup);
+  await crew(act, pickup, 409);
+  await admin(act, assign(b, 5), 409);
+  await admin(act, assign(b, 4));
+  await crew(act, { action: "position", point, source: "gps" });
+  assert.equal((await admin("desk")).units[0].trail.length, 1);
+  await crew(act, { action: "position", point: { ...point, lat: 17.382 }, source: "gps" });
+  const boat = (await admin("desk")).units[0];
+  assert.deepEqual(boat.stops, [{ caseId: b, seats: 4 }]);
+  assert.deepEqual(boat.aboard, [{ caseId: a, seats: 4 }]);
+  assert.equal(boat.trail.length, 2);
+  await crew(act, { action: "status", paused: true }, 409);
+  const land = { action: "land", caseId: a, people: 4, safe: 0 };
+  await crew(act, land);
+  await crew(act, land, 409);
+  assert.equal((await visitor("mine"))[0].safe, 4);
+  await admin(act, { action: "remove", caseId: b });
+  assert.equal((await admin("desk")).cases[0].assigned, 0);
+});
+
+test("local first setup and submitted reports persist across a SQLite reopen", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "jal-test-"));
+  const file = join(dir, "desk.sqlite");
+  const owner = secret();
+  try {
+    for (const first of [true, false]) {
+      const app = operations({ file, localSetup: true });
+      try {
+        const url = await listen(app);
+        const a = client(url),
+          v = client(url, owner);
+        assert.equal((await a("access")).setup, first);
+        await a("login", { role: "admin", password, setup: first });
+        if (first) await v("reports", report, 201);
+        assert.equal((await a("desk")).cases.length, 1);
+        assert.equal((await v("mine")).length, 1);
+      } finally {
+        app.locals.close();
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

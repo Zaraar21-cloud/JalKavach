@@ -4,8 +4,6 @@ import { z } from "zod";
 import { CHANNELS } from "./types.ts";
 import type { Result, RawReport } from "./types.ts";
 import { CONFIG } from "./config.ts";
-import { loadData } from "./data.ts";
-import { liveDependencies } from "./runtime.ts";
 import { Engine } from "./engine.ts";
 import { SessionStore } from "./sessions.ts";
 
@@ -82,10 +80,5 @@ export function createApp(store: SessionStore): express.Express {
   return app;
 }
 
-if (import.meta.main) {
-  const deps = liveDependencies(loadData());
-  const port = Number(process.env.PORT ?? 3000);
-  createApp(new SessionStore(() => new Engine(deps))).listen(port, "0.0.0.0", () =>
-    console.log("JalKavach on port", port),
-  );
-}
+// createApp above is only a harness for the original pipeline tests.
+if (import.meta.main) await import("./start.ts");

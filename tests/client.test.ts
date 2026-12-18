@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { createClient } = await import(new URL("../public/app.js", import.meta.url).href);
+const { createClient } = await import(new URL("./helpers/legacy-client.js", import.meta.url).href);
 
 test("a slow poll cannot overwrite a newer officer decision", async () => {
   const frames: number[] = [];

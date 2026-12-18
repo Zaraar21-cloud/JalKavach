@@ -1,6 +1,6 @@
 # JalKavach | Team kickoff
 
-**First target by 11:00** • Type a report, see Gemini's extraction, open the scored incident on the map. Everything below serves that demo. Use the [design](docs/superpowers/specs/2026-12-18-jalkavach-v2-design.md) and [13 tasks](docs/superpowers/plans/2026-12-18-jalkavach-v2.md) for detailed requirements.
+**Current scope** • The product now has a shared resident, administrator and operator workflow. Start with the [run guide](README.md), [product](PRODUCT.md) and [design](DESIGN.md). The v2 task plan covers the earlier simulated console. Preserve it for isolated tests and research. Keep scripted events and scenario controls out of the app.
 
 ## One-time setup
 
@@ -23,7 +23,13 @@ Example preview in PowerShell or Bash
 echo "START | Teja to Zaraar | T2 | teja/intelligence | Preparing FakeAi" | node team/post.mjs
 ```
 
-## Run the core locally
+## Current integration check
+
+Zaraar owns the shared service and public interface. Teja maintains the separate intelligence pipeline. Sriram owns second-device QA and recording. For isolated testing use a temporary database. Verify a request on a phone, review it on the desk, assign four seats on an eight-seat boat, confirm boarding, add a second stop, and confirm landing on the operator screen. Check denied GPS and the manual pin too. Never send real requests for a demo.
+
+## Archived v2 plan and prompts
+
+Everything below this heading records the earlier scenario workflow. The commands, timing and ownership below have been superseded by the current integration check and README.
 
 Use Node 24 or newer. Run `npm ci`, `npm run check` and `npm test`. Tests use synthetic inputs and loopback HTTP. Integration checks for the T3–5 pipeline and console activate when their files arrive. A passing fixture test only proves the engine behavior with those inputs.
 
