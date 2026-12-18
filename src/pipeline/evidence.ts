@@ -142,13 +142,16 @@ export function deriveIncident(ref: IncidentRef, reports: ReportPair[], links: M
   const people = rangeOf(claims);
   const disputes: Dispute[] = [];
   const clears = ordered.filter(p => p.parsed.need_type === "all_clear");
-  const active = clears.filter(p => !newest || timeOf(p) >= timeOf(newest));
+  // A callback saying people still need help settles every all-clear before it, even one from the same
+  // minute: the officer can ask and hear back before the simulated clock moves.
+  const stillNeeded = ordered.findLastIndex(p => need(p) && !!p.raw.reply_to);
+  const settledClear = (p: ReportPair) => ordered.indexOf(p) < stillNeeded;
+  const active = clears.filter(p => (!newest || timeOf(p) >= timeOf(newest)) && !settledClear(p));
   const confirmed = active.some(p => p.parsed.all_clear_scope === "whole_incident" &&
     (p.raw.reply_to || needs.some(q => q.raw.sender_id === p.raw.sender_id)));
   const resolution = ref.closed ? "closed" : confirmed ? "confirmed" : active.length ? "claimed" : "none";
   const lastClear = clears.at(-1);
-  const settled = lastClear && needs.some(p => p.raw.reply_to && timeOf(p) > timeOf(lastClear));
-  if (lastClear && (resolution === "claimed" || (resolution === "none" && !settled))) {
+  if (lastClear && (resolution === "claimed" || (resolution === "none" && !settledClear(lastClear)))) {
     disputes.push({ kind: "resolution", supporting: needs.map(p => p.raw.id), conflicting: [lastClear.raw.id],
       note: resolution === "none" ? "A later report still requests help." :
         lastClear.parsed.all_clear_scope === "household" ? "Only one household reported safety." :

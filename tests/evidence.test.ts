@@ -148,3 +148,16 @@ test("scenario forwards produce a single evidence group through matching and sco
   assert.deepEqual(inc.groups, [["r003", "r012", "r013", "r014", "r015"]]);
   assert.equal(inc.evidence_best, 0);
 });
+
+test("a callback in the same minute as the all-clear settles it either way", () => {
+  const a = need("a", "s1", 18, { people_count: 12 });
+  const x = clear("x", "s9", 30, "whole_incident");
+  const l = links(["x", "contradiction", "a"], ["rep", "update", "a"]);
+  const still = pair({ id: "rep", sender_id: "s1", sent_at: 30, reply_to: "Q-1" }, { people_count: 12 });
+  const stuck = derive([a, x, still], l).incident;
+  assert.deepEqual([stuck.resolution, stuck.disputes.length, stuck.outstanding], ["none", 0, 12]);
+  const safe = derive([a, x, clear("rep", "s1", 30, "whole_incident", { reply_to: "Q-1" })], l).incident;
+  assert.deepEqual([safe.resolution, safe.outstanding], ["confirmed", 0]);
+  const ordinary = pair({ id: "rep", sender_id: "s1", sent_at: 30 }, { people_count: 12 });
+  assert.equal(derive([a, x, ordinary], l).incident.resolution, "claimed");
+});
