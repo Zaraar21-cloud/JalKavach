@@ -131,3 +131,17 @@ test("a close proposal keeps its rule reason and is never sent to Gemini", async
   await explainPlan({ ...plan, proposals: [plan.proposals.at(-1)!] }, questions, ctx, only, null);
   assert.equal(only.jsonCalls.length, 0);
 });
+
+test("the same facts reuse a saved explanation when incident numbers change after a reset", async () => {
+  const { plan, questions, ctx } = sample(); const cache = new ItemCache(null, { write: false });
+  const ai = new FakeAi({ onJson: (_t, i: any) => ({ items: i.proposals.map((p: any) =>
+    ({ proposal_id: p.proposal_id, reason: "Help is close.", question_local: "q", question_en: "q" })) }) });
+  await explainPlan(plan, questions, ctx, ai, cache);
+  const moved = { ...plan, waiting: plan.waiting, proposals: plan.proposals.map(p =>
+    ({ ...p, id: p.id.replace(":A", ":Z"), incident_id: "Z" })) };
+  const incidents = new Map([["Z", { ...ctx.incidents.get("A")!, id: "Z" }], ["B", ctx.incidents.get("B")!]]);
+  const again = await explainPlan(moved, questions.map(q => ({ ...q, incident_id: "Z" })), { ...ctx, incidents }, ai, cache);
+  assert.equal(ai.jsonCalls.length, 1);
+  assert.deepEqual(again.plan.proposals.map(p => [p.id, p.reason, p.reason_source]),
+    [["respond:Z:b1@1", "Help is close.", "cache"], ["verify:Z@1", "Help is close.", "cache"]]);
+});

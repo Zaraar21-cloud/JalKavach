@@ -82,12 +82,14 @@ export async function explainPlan(plan: Plan, questions: Question[], ctx: Contex
   cache: ItemCache | null): Promise<{ plan: Plan; questions: Question[] }> {
   const drafts = new Map(questions.map(q => [q.id, { ...q }]));
   const sheets = factSheets(plan, drafts, ctx);
-  const answers = await memoItems(cache, cacheNs("explain"), sheets, sheet => sheet, missing => generate(missing, ai));
+  // Cache by facts, not by id: incident numbers keep rising after a reset, and the same facts deserve the same words.
+  const facts = ({ proposal_id, ...rest }: Sheet) => rest;
+  const answers = await memoItems(cache, cacheNs("explain"), sheets, facts, missing => generate(missing, ai));
   const byId = new Map(sheets.map((sheet, index) => [sheet.proposal_id, { sheet, ...answers[index] }]));
   const proposals = plan.proposals.map(p => {
     const result = byId.get(p.id);
     if (!result) return p;
-    const answer = validated(result.value, result.sheet);
+    const answer = validated(result.value && { ...result.value, proposal_id: p.id }, result.sheet);
     if (!answer) return p;
     const q = p.question_id && drafts.get(p.question_id);
     if (p.kind === "verify" && q && answer.question_local.trim() && answer.question_en.trim()) {
