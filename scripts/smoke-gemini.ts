@@ -3,6 +3,8 @@ import { z } from "zod";
 import { createLiveGateway } from "../src/ai/gateway.ts";
 import { loadData } from "../src/data.ts";
 import { understandBatch } from "../src/pipeline/understand.ts";
+import { cosine } from "../src/pipeline/link.ts";
+import { CONFIG } from "../src/config.ts";
 
 const ai = createLiveGateway();
 
@@ -44,10 +46,39 @@ async function understand(): Promise<void> {
   if (unexpected.length) throw new Error("Review extraction or location for " + unexpected.join(", "));
 }
 
+async function similarity(): Promise<void> {
+  const { gazetteer, scenario } = loadData();
+  const ids = ["r001", "r002", "r018", "r004", "r011", "r005", "r006"];
+  const reports = ids.map(id => scenario.find(r => r.id === id)!);
+  const parsed = await understandBatch(reports, { gazetteer, senderLastPlace: new Map() }, ai, null);
+  const summaries = ids.map(id => {
+    const p = parsed.find(p => p.report_id === id);
+    if (p?.status !== "parsed" || !p.english_summary.trim()) throw new Error("Extraction failed for " + id);
+    return p.english_summary;
+  });
+  const vectors = await ai.embed(summaries);
+  const matches = new Set(["r001/r002", "r004/r011", "r005/r006"]);
+  let lowestMatch = 1, highestOther = -1;
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const pair = ids[i] + "/" + ids[j];
+      const score = cosine(vectors[i], vectors[j]);
+      console.log(pair, score.toFixed(4), matches.has(pair) ? "match" : "other");
+      if (matches.has(pair)) lowestMatch = Math.min(lowestMatch, score);
+      else highestOther = Math.max(highestOther, score);
+    }
+  }
+  console.log("Suggested thresholds", { SIM_DIFFERENT: lowestMatch - 0.03,
+    SIM_MERGE: highestOther > 0.82 ? highestOther + 0.03 : 0.82 });
+  if (highestOther >= lowestMatch || lowestMatch < CONFIG.SIM_DIFFERENT || highestOther >= CONFIG.SIM_MERGE)
+    throw new Error("Review separation and configured similarity thresholds");
+}
+
 try {
   const mode = process.argv[2] ?? "basic";
   if (mode === "basic") await basic();
   else if (mode === "understand") await understand();
+  else if (mode === "similarity") await similarity();
   else throw new Error(`unknown mode ${mode}`);
   console.log("stats", ai.stats());
   console.log("SMOKE OK");
