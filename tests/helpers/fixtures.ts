@@ -32,3 +32,12 @@ export function resource(o: WithId<Resource>): Resource {
   return {kind:"boat",capacity:8,lat:P1.lat,lng:P1.lng,zone:"Z1",available_from:0,status:"available",
     incident_id:null,name:o.id,...o};
 }
+export function byId<T extends {id:string}>(list:T[]):Map<string,T> {
+  return new Map(list.map(x=>[x.id,x]));
+}
+export const places=byId([P1,P2,P3,PL]);
+export const A=incident({id:"A",urgency:92});
+export const B=incident({id:"B",place_id:"P2",urgency:89});
+export const C=incident({id:"C",place_id:"PL",urgency:87});
+export const D=incident({id:"D",place_id:"P3",zone:"Z2",urgency:85});
+export const boats=(n:number)=>Array.from({length:n},(_,i)=>resource({id:"b"+(i+1),name:"Boat "+(i+1)}));
