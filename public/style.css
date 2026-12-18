@@ -1198,12 +1198,18 @@ form > .position {
 #atlas .credits summary {
   min-height: 32px;
   min-width: 32px;
-  float: right;
   padding: 0 9px;
   color: var(--muted);
   font:
     italic bold 17px/1 Georgia,
     serif;
+}
+#atlas .credits[open] {
+  padding-right: 32px;
+}
+#atlas .credits[open] summary {
+  position: absolute;
+  inset: 0 0 0 auto;
 }
 .credits a {
   display: inline-flex;
