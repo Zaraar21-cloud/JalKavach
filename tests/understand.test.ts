@@ -89,7 +89,7 @@ test("an invented quote and a partial street number cannot ground a pin", async 
 test("cached facts bind to the current id, time and GPS even during an outage", async () => {
   const ai = new FakeAi({onJson:()=>items({report_id:"a", observed_minutes_ago:3})});
   const cache = new ItemCache(null,{write:false});
-  await understandBatch([raw({id:"a", text:"help", sent_at:20})],ctx(),ai,cache);
+  await understandBatch([raw({id:"a", text:"help", sent_at:5})],ctx(),ai,cache);
   ai.failJson = true;
   const [miss,hit] = await understandBatch([raw({id:"b", text:"new"}),
     raw({id:"c",text:"help",sent_at:20,gps:P2})],ctx(),ai,cache);
@@ -105,6 +105,13 @@ test("the model is told the send time, and an answer is not reused for another s
   const [b] = await understandBatch([raw({id:"b",text,sent_at:73})],ctx(),ai,cache);
   assert.deepEqual(ai.jsonCalls.map((c:any)=>c.input.reports[0].sent_at),["00:13","01:13"]);
   assert.deepEqual([a.observed_at,b.ai_source],[5,"live"]);
+});
+
+test("a shortened place phrase is kept when the original message names the place another way", async () => {
+  const c = ctx();
+  c.gazetteer = [{...P1, aliases:["lane 4","lane number 4"]}, P2];
+  const p = await one({report_id:"a",place_id:"P1",location_text:"lane 4"},{text:"lane number 4 se bol raha hoon"},c);
+  assert.deepEqual([p.place_id,p.location_confidence],["P1","exact"]);
 });
 
 test("a Telugu ending on a name still grounds the pin, but another lane does not", async () => {

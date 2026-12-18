@@ -46,8 +46,10 @@ const clock = (min: number) =>
   String(Math.floor(min / 60) % 24).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
 
 // Cache only the language model's answer. GPS, sender history and report ID belong to this
-// event, even when two incoming messages have identical wording. The send time is part of the
-// cache key, because "at 12:05 am" is a different number of minutes ago for each send time.
+// event, even when two incoming messages have identical wording. The send time joins the cache
+// key only when the text gives a clock time: "at 12:05 am" is a different number of minutes ago
+// for each send time, while a sample reply must hit the cache whenever the officer sends it.
+const CLOCK_TIME = /\p{Nd}[:.]\p{Nd}{2}|\p{Nd}\s*[ap]\.?m\b/iu;
 function interpret(r: RawReport, item: Item, ctx: UnderstandCtx, source: "cache" | "live"): ParsedReport {
   const { gazetteer, senderLastPlace } = ctx;
   const named = gazetteer.find(p => p.id === item.place_id);
@@ -71,9 +73,10 @@ function interpret(r: RawReport, item: Item, ctx: UnderstandCtx, source: "cache"
     out.location_confidence = "exact";
     if (named && haversineKm(r.gps!, named) > CONFIG.FAR_KM) out.location_flags.push("gps_conflict");
   } else if (named) {
-    // Require the same alias in the extracted phrase and original message.
-    const matches = names(named).filter(a => contains(item.location_text, a) && contains(r.text, a));
-    if (matches.length) {
+    // Both the extracted phrase and the original message must name the place. They may use different
+    // aliases, because Gemini can shorten "lane number 4" to "lane 4".
+    const matches = names(named).filter(a => contains(r.text, a));
+    if (matches.length && names(named).some(a => contains(item.location_text, a))) {
       place = named;
       const ambiguous = matches.every(a => gazetteer.some(p => p !== named && names(p).includes(a)));
       if (ambiguous) out.location_flags.push("ambiguous");
@@ -101,7 +104,7 @@ export async function understandBatch(reports: RawReport[], ctx: UnderstandCtx, 
   for (let i = 0; i < rows.length; i += CONFIG.UNDERSTAND_BATCH) {
     const batch = rows.slice(i, i + CONFIG.UNDERSTAND_BATCH);
     const answers = await memoItems(cache, cacheNs("understand"), batch,
-      ({r}) => ({ text: r.text, channel: r.channel, sent_at: r.sent_at, places }), async missing => {
+      ({r}) => ({ text: r.text, channel: r.channel, sent_at: CLOCK_TIME.test(r.text) ? r.sent_at : null, places }), async missing => {
         const inputs = missing.map(({r}) => ({ report_id: r.id, channel: r.channel,
           sent_at: clock(r.sent_at), text: r.text }));
         try {
