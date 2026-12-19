@@ -365,7 +365,7 @@ export async function createMap(box, on) {
           h("span", {}, l.name, l.kind === "relief" && l.capacity ? h("small", {}, (l.sheltered ?? 0) + "/" + l.capacity) : null)), "spot");
       if (l.kind === "relief" && data.units) items.push(l.point);
     }
-    const cases = (data.cases || []).filter((c) => !c.closed),
+    const cases = (data.cases || []).filter((c) => !c.closed && c.point),
       brief = data.brief?.cases ?? {};
     detailPoint = point ?? cases.find((c) => c.id === selected)?.point ??
       cases.find((c) => urgency(c, brief[c.id]) === "critical")?.point ?? cases[0]?.point;
@@ -374,9 +374,9 @@ export async function createMap(box, on) {
         level = c.people > 0 && c.picked === c.people ? "covered" : urgency(c, r),
         left = c.people - c.picked;
       if (!r.same) items.push(c.point);
-      const weak = r.tier === "weak";
+      const weak = r.tier === "weak" && !c.approved;
       const pin = mark("case:" + c.id, JSON.stringify([level, left, weak, c.id === selected, !!r.same, c.assigned > 0, c.place]), c.point, () =>
-        h("button", { type: "button", class: "casepin level-" + level + (c.id === selected ? " chosen" : "") + (r.same ? " repeat" : "") + (c.assigned > 0 ? " coming" : ""), title: c.place, "aria-label": c.place + ", " + (categories[level]?.label ?? "Boarded") + (weak ? ", unverified" : ""), onclick: () => !selecting && on.select("case", c.id) },
+        h("button", { type: "button", class: "casepin level-" + level + (c.id === selected ? " chosen" : "") + (r.same ? " repeat" : "") + (c.assigned > 0 ? " coming" : ""), title: c.place, "aria-label": c.place + ", " + (categories[level]?.label ?? "Boarded") + (weak ? ", weak evidence" : ""), onclick: () => !selecting && on.select("case", c.id) },
           h("span", {}, level === "covered" ? icon("check", 18) : c.people ? String(left) : icon("water", 17)),
           weak && h("em", {}, "?"),
           c.id === selected && h("b", {}, c.place)), "reportmarker");

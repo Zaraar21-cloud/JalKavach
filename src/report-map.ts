@@ -4,7 +4,7 @@ export const waterLevels = ["unknown", "ankle", "knee", "waist", "chest"] as con
 export const HOURS = 6;
 type Observation = {
   owner: string;
-  point: { lat: number; lng: number };
+  point?: { lat: number; lng: number };
   created: number;
   closed?: string;
   depth?: (typeof waterLevels)[number];
@@ -19,7 +19,7 @@ export function reportMap(reports: Observation[], now = Date.now()) {
   // A fixed 0.002° grid is roughly 220 m across in Hyderabad. Boundaries
   // stay fixed while the map moves. Multiple reports from one browser count once.
   for (const r of reports) {
-    if (!recent(r, now)) continue;
+    if (!r.point || !recent(r, now)) continue;
     const x = Math.floor(r.point.lng * 500),
       y = Math.floor(r.point.lat * 500);
     const key = x + "/" + y;

@@ -75,6 +75,15 @@ export class Demo {
     for (const u of this.#stage.units()) this.#drive(u, now, seconds);
   }
 
+  /** Brings the next report in at once, so nobody waits for the timer during a pitch. */
+  send(now = Date.now()) {
+    const { reports } = this.#city.demo;
+    if (!this.running || this.next >= reports.length) return false;
+    this.#stage.report(reports[this.next++], 0);
+    this.nextAt = this.next < reports.length ? now + this.gap() : null;
+    return true;
+  }
+
   #drive(u: DemoUnit, now: number, seconds: number) {
     const stop = u.stops[0], goal = stop ? "case:" + stop.caseId : u.aboard.length ? "relief" : "";
     if (!goal) return void this.#legs.delete(u.id);

@@ -1,8 +1,8 @@
-import { h, icon, mount, model } from "./dom.js";
+import { h, icon, mount, model, s as svg } from "./dom.js";
 import { floodControls } from "./flood-map.js";
 import { createMap, POLL } from "./map.js";
 import { cityDirectory, crewEntry, pairDevices } from "./showcase.js";
-import { categories, emergencies, urgency } from "./emergency-data.js";
+import { categories, emergencies, ringCounts, rings, urgency } from "./emergency-data.js";
 import { vessel } from "./vessel.js";
 
 const $ = (id) => document.getElementById(id);
@@ -72,6 +72,8 @@ const status = (c) =>
         : c.arrived ? "Crew at pickup"
         : c.assigned
           ? "Crew assigned"
+          : c.approved
+            ? "Approved"
           : c.reviewed
             ? "Reviewed"
             : "Awaiting review";
@@ -95,6 +97,7 @@ export async function start(api) {
     view = "",
     filter = "open",
     priorityFilter = "",
+    ringFilter = "",
     query = "",
     showMoves = false,
     selected = "";
@@ -121,6 +124,10 @@ export async function start(api) {
     isOffline = false,
     checking = true,
     lastGps = 0;
+  // What the rings and the list last showed, so a change can be animated once.
+  const ringSeen = new Map();
+  let arrivals = null;
+  const MOTION = 2600;
   const content = $("content"),
     atlas = $("atlas"),
     scope = $("scope");
@@ -143,7 +150,9 @@ export async function start(api) {
   };
   addEventListener("pagehide", stopGps);
   function resetStaff() {
-    query = priorityFilter = "";
+    query = priorityFilter = ringFilter = "";
+    ringSeen.clear();
+    arrivals = null;
     filter = "open";
     showMoves = false;
     $("pair-devices")?.close();
@@ -234,7 +243,7 @@ export async function start(api) {
     if (fresh) {
       notify("New phone report · " + fresh.place);
       void refreshHeat();
-      if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter) content.scrollTop = 0;
+      if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter && !ringFilter) content.scrollTop = 0;
     }
     if (role === "operator" && api.token && data.units[0] && !picking && view !== "move" && (!fitted || before !== nextLeg(data.units[0]))) {
       fitRoute(data.units[0]);
@@ -354,7 +363,7 @@ export async function start(api) {
     $("flood-card")?.remove();
     const kind = l.kind ?? "relief";
     const card = h("div", { id: "flood-card", class: "flood-card", role: "dialog", "aria-label": l.name },
-      div("where", model(kind, 55), div("", h("small", {}, l.demo ? "Demo location" : kind === "relief" ? "Relief point" : "Landmark"), h("strong", {}, l.name))),
+      div("where", model(kind, 55), div("", h("small", {}, l.demo && !showcase ? "Simulated location" : kind === "relief" ? "Relief point" : "Landmark"), h("strong", {}, l.name))),
       l.note && p(l.note),
       l.capacity && h("small", {}, (l.sheltered ?? 0) + " of " + l.capacity + " places recorded as used"),
       div("row", button("Show on map", "pin", () => { map.focus(l.point); card.remove(); }, "soft"),
@@ -453,7 +462,7 @@ export async function start(api) {
         div(
           "pair",
           showcase && !window.isSecureContext
-            ? button("Demo pin", "center", () => { picking = true; finishPick({ lat: 17.3856, lng: 78.4927 }); }, "soft")
+            ? button("Sample pin", "center", () => { picking = true; finishPick({ lat: 17.3856, lng: 78.4927 }); }, "soft")
             : button(point ? "Use GPS" : "Use my location", "center", locate, "soft"),
           button("Set pin", "pin", choose, "soft"),
         ),
@@ -468,8 +477,8 @@ export async function start(api) {
               div(
                 "notice" + (nearby ? " caution" : ""),
                 icon(nearby ? "warning" : "info", 20),
-                showcase ? nearby + " demo reports nearby. These are practice locations." : nearby
-                  ? "You may be in a flooded area. " + nearby + " open report" + (nearby === 1 ? "" : "s") + " within 1 km" + (nearDemo ? ", including demo reports." : ".")
+                showcase ? nearby + (nearby === 1 ? " report" : " reports") + " within 1 km. Simulated locations." : nearby
+                  ? "You may be in a flooded area. " + nearby + " open report" + (nearby === 1 ? "" : "s") + " within 1 km" + (nearDemo ? ", including simulated reports." : ".")
                   : "No open reports within 1 km. Stay alert, conditions can change.",
               ),
               nearestShelter(),
@@ -498,7 +507,7 @@ export async function start(api) {
     map.focus(point);
     if (resident) checkNearby();
   }
-  function choose(callback) {
+  function choose(callback, label) {
     if (fetching) return;
     waypoint = typeof callback === "function" ? callback : null;
     picking = true;
@@ -508,7 +517,7 @@ export async function start(api) {
     $("pinbar").replaceChildren(
       div(
         "pinchoice",
-        h("strong", {}, waypoint ? "Tap to add a route point" : "Tap the map or position the crosshair"),
+        h("strong", {}, waypoint ? (typeof label === "string" ? label : "Tap to add a route point") : "Tap the map or position the crosshair"),
         div(
           "pair",
           button(
@@ -573,7 +582,7 @@ export async function start(api) {
     const list = point ? shelters().map((r) => ({ r, d: km(point, r.point) })).sort((a, b) => a.d - b.d) : [];
     if (!list.length || list[0].d > 40) return null;
     const { r, d } = list[0];
-    return h("button", { type: "button", class: "shelter", onclick: () => map.fit([point, r.point]) }, model("relief", 44), h("span", {}, h("strong", {}, r.name), h("small", {}, (r.demo ? "Demo relief point, " : "Nearest relief point, ") + far(d))), icon("next", 16));
+    return h("button", { type: "button", class: "shelter", onclick: () => map.fit([point, r.point]) }, model("relief", 44), h("span", {}, h("strong", {}, r.name), h("small", {}, (r.demo && !showcase ? "Simulated relief point, " : "Nearest relief point, ") + far(d))), icon("next", 16));
   }
   /** Asks in plain words before the browser's own question, so people know why. */
   function askLocation() {
@@ -638,7 +647,7 @@ export async function start(api) {
   }
   function login() {
     if (showcase) {
-      if (owner) return [title("Hyderabad demo"), p("City management is available on the private desk.")];
+      if (owner) return [title("Hyderabad"), p("City management is available on the private desk.")];
       if (isOffline) return [busy(), button("Try again", "reset", () => refresh(true))];
       const enter = (values) => save("login", { role, ...values }, () => go("", "", admin ? "requests" : "crew"));
       if (admin) return [cityDirectory(access, (city, password) => enter({ city, password }))];
@@ -703,18 +712,33 @@ export async function start(api) {
       title(rescue ? "Request rescue" : "Report flooding"),
       p(
         rescue
-          ? "Choose the pickup point. Send only if the pin is correct."
+          ? "Choose the pickup point and check the pin before sending."
           : "Mark the flooding you observed. Use Request rescue if anyone needs pickup.",
       ),
       locationBox(),
       form(
         (b) => {
-          if (!point || fetching) return notify("Choose a location before sending.");
-          save("reports", { ...b, point, people: Number(b.people || 0) }, ({ id }) => {
+          const { lost, ...fields } = b;
+          if (fetching || (!point && !lost)) return notify("Choose a location, or tick “I don’t know where I am”.");
+          const place = b.place.trim() || (point ? "Pinned location" : "Location not given");
+          save("reports", { ...fields, place, ...(point ? { point } : city ? { city: city.id } : {}), people: Number(b.people || 0) }, ({ id }) => {
             go("mine", id);
             notify("Report received by this desk. Check here for updates.");
           });
         },
+        h("label", { class: "tick" }, h("input", { type: "checkbox", name: "lost", onchange: (e) => {
+          const lost = e.target.checked;
+          e.target.form.elements.place.required = !lost;
+          e.target.form.querySelector(".lost-note").hidden = !lost;
+          if (lost) {
+            clearPick();
+            locateId++;
+            fetching = false;
+            point = nearby = null;
+            showPoint();
+          }
+        } }), "I don’t know where I am"),
+        h("small", { class: "lost-note", hidden: true }, "Send it anyway. The desk cannot send a crew until it knows where you are, so describe anything you can see. You can add a pin later in My reports."),
         field("Landmark or address", "place", { placeholder: "Building, road or nearest landmark" }),
         rescue && field("People needing rescue", "people", { type: "number", min: 1, max: 999, value: 1 }),
         select("Urgency", "priority", priorities, rescue ? "urgent" : "standard"),
@@ -751,7 +775,7 @@ export async function start(api) {
         h(
           "small",
           {},
-          showcase ? "Practice only. Use a fictional landmark and details. The pin and text go to the demo desk." : "Your report, precise pin and contact details will be visible to this desk and the assigned crew. Sending does not guarantee dispatch.",
+          showcase ? "Practice only. Use a fictional landmark and details. The pin and text go to this desk." : "Your report, precise pin and contact details will be visible to this desk and the assigned crew. Sending does not guarantee dispatch.",
         ),
         deskNotice(),
         submit(rescue ? "Send rescue request" : "Send flood report", "send", rescue ? "sos" : "primary"),
@@ -787,13 +811,13 @@ export async function start(api) {
             " landed",
         ),
       c.closed && p(c.closed),
-      !staff && !c.closed && c.crew && div("notice crewline", vessel(64, 58), h("span", {}, h("strong", {}, c.crew + (c.picked > c.safe ? " has you on board" : c.arrived ? " has arrived" : " is coming, " + far(c.crewKm) + " away")), c.relief && h("small", {}, "Taking you to " + c.relief.name), c.crewDemo && h("small", {}, "This is a demo boat. In a real emergency call 112."))),
+      !staff && !c.closed && c.crew && div("notice crewline", vessel(64, 58), h("span", {}, h("strong", {}, c.crew + (c.picked > c.safe ? " has you on board" : c.arrived ? " has arrived" : " is coming, " + far(c.crewKm) + " away")), c.relief && h("small", {}, "Taking you to " + c.relief.name), c.crewDemo && h("small", {}, "Simulated boat. In a real emergency call 112."))),
       div(
         "row",
-        button("Show pin", "pin", () => map.focus(c.point), "link"),
+        c.point ? button("Show pin", "pin", () => map.focus(c.point), "link") : h("span", { class: "nowhere" }, icon("nopin", 17), "No location yet"),
         staff && c.phone && h("a", { href: "tel:" + c.phone, class: "link" }, icon("call", 17), c.phone),
       ),
-      h("small", {}, coord(c.point), c.point.accuracy ? " · ±" + Math.round(c.point.accuracy) + " m" : ""),
+      c.point && h("small", {}, coord(c.point), c.point.accuracy ? " · ±" + Math.round(c.point.accuracy) + " m" : "", c.located === "officer" ? " · Set by the desk" : ""),
     );
   }
   function mine() {
@@ -807,6 +831,7 @@ export async function start(api) {
         div(
           "record",
           description(c),
+          !c.closed && !c.point && button("Add my location", "pin", () => placeCase(c), "primary"),
           !c.closed &&
             !c.picked &&
             !c.assigned &&
@@ -822,6 +847,36 @@ export async function start(api) {
         ),
       ),
     ];
+  }
+  function placeCase(c) {
+    choose((p) => save("cases/" + c.id + "/locate", p, () => {
+      notify("Location set for " + ref(c) + ".");
+      render(true);
+      map.focus(p);
+    }), "Tap where " + ref(c) + " is");
+  }
+  /** A pulse must survive the redraws that happen while it runs, so each one remembers when it began. */
+  const lag = (at) => ({ "--lag": Math.min(0, at - Date.now()) + "ms" });
+  function ringRow() {
+    const counts = ringCounts(data.cases), now = Date.now();
+    return h("div", { class: "rings", role: "group", "aria-label": "Reports by approval and location" },
+      Object.entries(rings).map(([key, { label, symbol, hint }]) => {
+        const n = counts[key], share = counts.total ? Math.round((100 * n) / counts.total) : 0;
+        let s = ringSeen.get(key);
+        if (!s || s.n !== n || s.share !== share) ringSeen.set(key, (s = { n, share, from: s?.share ?? share, delta: s ? n - s.n : 0, at: now }));
+        const up = s.delta > 0 && now - s.at < MOTION;
+        const on = ringFilter === key;
+        return h("button", { type: "button", class: "ring ring-" + key + (up ? " up" : ""), title: hint, "data-k": "ring-" + key,
+          style: { ...lag(s.at), "--from": 100 - s.from, "--to": 100 - share },
+          "aria-pressed": String(on), "aria-label": label + ", " + n + (n === 1 ? " report. " : " reports. ") + hint,
+          onclick: () => { ringFilter = on || key === "total" ? "" : key; filter = on ? "open" : "all"; priorityFilter = query = ""; render(true); } },
+          h("span", { class: "dial" },
+            svg("svg", { viewBox: "0 0 60 60", "aria-hidden": "true" },
+              svg("circle", { class: "track", cx: 30, cy: 30, r: 26.5 }),
+              svg("circle", { class: "arc", cx: 30, cy: 30, r: 26.5, pathLength: 100 })),
+            icon(symbol, 14), h("strong", {}, n), up && h("em", { "aria-hidden": "true" }, "+" + s.delta)),
+          h("span", {}, label));
+      }));
   }
   function gemini(list) {
     const b = data.brief;
@@ -853,7 +908,7 @@ export async function start(api) {
       ...b.checks.filter((x) => report(x.caseId)).slice(0, 2).map((x) => h("button", { type: "button", class: "checkline", onclick: () => go("case", x.caseId) }, icon("ask", 20), h("span", {}, h("strong", {}, "Check first"), h("small", {}, x.question)), icon("next", 16))));
   }
   function requests() {
-    const initial = emergencies(data, filter, priorityFilter, query);
+    const initial = emergencies(data, filter, priorityFilter, query, ringFilter);
     const { counts, open, total, devices } = initial;
     const scopes = [
       ["open", "Open", open],
@@ -868,7 +923,7 @@ export async function start(api) {
     const search = h("input", { type: "search", value: query, autocomplete: "off", maxlength: 140,
       "data-k": "search", "aria-label": "Search emergencies",
       placeholder: "Search place, message, crew or ID", oninput: update });
-    const reset = () => { query = priorityFilter = ""; filter = "open"; render(true); };
+    const reset = () => { query = priorityFilter = ringFilter = ""; filter = "open"; render(true); };
     const summary = data.brief;
     const suggestions = summary?.suggestions.filter((x) => report(x.caseId) && !report(x.caseId).device &&
       unit(x.unitId) && need(report(x.caseId)) >= x.seats) ?? [];
@@ -881,15 +936,15 @@ export async function start(api) {
 
     function update() {
       query = search.value;
-      show(emergencies(data, filter, priorityFilter, query).rows);
+      show(emergencies(data, filter, priorityFilter, query, ringFilter).rows);
     }
     function show(rows) {
       clear.hidden = !query;
-      const narrowed = !!(query.trim() || priorityFilter);
+      const narrowed = !!(query.trim() || priorityFilter || ringFilter);
       if (moves) moves.hidden = narrowed;
       results.hidden = !narrowed;
       results.textContent = rows.length + (rows.length === 1 ? " match" : " matches") +
-        (priorityFilter ? " · " + categories[priorityFilter].label : "");
+        (ringFilter ? " · " + rings[ringFilter].label : "") + (priorityFilter ? " · " + categories[priorityFilter].label : "");
       const waitingForPhone = !narrowed && filter === "devices";
       listing.replaceChildren(...(rows.length ? rows.map(emergencyRow) : [
         empty(waitingForPhone ? "No phone reports yet" : narrowed ? "No matches" : "No reports here",
@@ -899,12 +954,17 @@ export async function start(api) {
       ].filter(Boolean)));
       map.highlight(narrowed || filter === "devices" || filter === "closed" ? rows.map((c) => c.id) : null);
     }
+    const first = !arrivals;
+    arrivals ??= new Map();
+    for (const c of data.cases) if (!arrivals.has(c.id)) arrivals.set(c.id, first ? 0 : Date.now());
     show(initial.rows);
     return [
-      div("queue-head", title("Emergencies"), h("span", {}, icon("reports", 17), total + (total === 1 ? " report" : " reports"))),
+      div("queue-head", title("Emergencies"), data.demo?.on && data.demo.left > 0 &&
+        button("Next report now", "add", nextReport, "link")),
+      ringRow(),
       h("div", { class: "queue-scopes", role: "group", "aria-label": "Report status" },
         scopes.map(([k, t, n]) => h("button", { type: "button", "data-k": "scope-" + k,
-          "aria-pressed": String(filter === k), onclick: () => { filter = k; priorityFilter = ""; render(true); } },
+          "aria-pressed": String(filter === k), onclick: () => { filter = k; priorityFilter = ringFilter = ""; render(true); } },
           t, h("span", {}, n)))),
       h("div", { class: "urgency-grid", role: "group", "aria-label": "Filter by priority" },
         Object.entries(categories).map(([key, { label, symbol, hint }]) =>
@@ -916,31 +976,36 @@ export async function start(api) {
       results, moves, listing,
     ];
   }
+  const nextReport = () => save("demo", { action: "next" }, () => { void refreshHeat(); });
   function emergencyRow(c) {
     const r = reading(c.id);
+    const fresh = Date.now() - (arrivals?.get(c.id) ?? 0) < MOTION;
     const summary = c.closed ? status(c)
       : r?.same ? "Possible repeat · " + (report(r.same)?.place ?? "review")
       : !c.people ? "Flood report" : need(c) > 0 ? need(c) + " waiting"
       : c.picked > c.safe ? c.picked - c.safe + " aboard"
       : c.assigned ? "Crew assigned · " + c.assigned + " seats" : "Landed";
-    return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r),
+    return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r) + (fresh ? " arriving" : ""), style: fresh ? lag(arrivals.get(c.id)) : {},
       "data-k": "report-" + c.id, onclick: () => go("case", c.id) },
-      div("row", h("span", { class: "tags" }, severity(c, r), c.demo && pill(c.device ? "Phone demo" : "Demo", c.device ? "ok" : "demo"),
-        r?.tier === "weak" && pill("Unverified", "unsure")), h("small", {}, age(c.created))),
+      div("row", h("span", { class: "tags" }, severity(c, r), c.device ? pill("Phone", "ok") : c.demo && !showcase && pill("Simulated", "demo"),
+        ...proofTags(c, r)), h("small", {}, age(c.created))),
       h("strong", {}, c.place),
       div("queue-meta", icon(c.closed ? "check" : c.people ? "people" : "water", 16), summary, h("small", {}, ref(c)), icon("next", 15)),
       r && r.reports > 1 && !r.same && h("small", { class: "count" }, icon("people", 15), r.sources === 1 ? r.reports + " copies of 1 message" : r.sources + " independent reporters"),
       r && !r.same && r.flags[0] && h("small", { class: "flag" }, icon("contradiction", 16), r.flags[0]));
   }
   function level(c, r) {
-    return h("span", { class: "tags" }, severity(c, r), r?.tier === "weak" && pill("Unverified", "unsure"));
+    return h("span", { class: "tags" }, severity(c, r), ...proofTags(c, r));
+  }
+  function proofTags(c, r) {
+    return [c.approved ? pill("Verified", "verified") : r?.tier === "weak" && pill("Weak evidence", "unsure"), !c.point && pill("No location", "lost")];
   }
   function analysis(c) {
     const r = reading(c.id);
     if (!r || c.closed) return null;
     const join = (id) => save("cases/" + c.id + "/join", { into: id }, () => { notify("Joined. One rescue, more proof."); go("case", id); });
     const twins = [...new Set([r.same, ...r.maybe].filter((id) => id && report(id) && report(id).device === c.device && !report(id).closed))];
-    const event = c.event && city?.floods.find((f) => f.id === c.event);
+    const event = c.event && c.point && !c.located && city?.floods.find((f) => f.id === c.event);
     return h("section", { class: "analysis" },
       div("row", h("h2", {}, icon("chip", 19), SOURCE[r.source] === "Gemini" ? "Gemini read this" : "Desk check"), level(c, r)),
       SOURCE[r.source] === "Gemini" && r.language !== "English" && div("translated", h("small", {}, "From " + r.language), p(r.summary)),
@@ -949,7 +1014,7 @@ export async function start(api) {
       h("ul", { class: "factors" }, r.factors.map((f) => h("li", { class: f.points ? "" : "off" }, icon(f.points ? "check" : "close", 13), PROOF[f.key]?.[1] ?? f.label))),
       r.reports > 1 && p(r.sources === 1 ? r.reports + " copies of one message. They count once." : r.reports + " reports from " + r.sources + " separate people."),
       ...twins.map((id) => div("twin", h("span", {}, h("small", {}, r.same === id ? "Same rescue as" : "Very close to"), h("strong", {}, report(id).place)), button("Join them", "merge", () => join(id), "soft"))),
-      event && h("small", { class: "basis" }, "Demo report based on the flood of " + new Date(event.date).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) + " here. ", h("a", { href: event.source, target: "_blank", rel: "noopener" }, "Source")));
+      event && h("small", { class: "basis" }, "Simulated report based on the flood of " + new Date(event.date).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) + " here. ", h("a", { href: event.source, target: "_blank", rel: "noopener" }, "Source")));
   }
   const reliefChoices = (from) =>
     shelters()
@@ -960,9 +1025,9 @@ export async function start(api) {
     if (!c) return [back(), p("Report is no longer available.")];
     const options = data.units
       .filter((u) => (!showcase || !!u.operator === !!c.device) && !u.paused && free(u) > 0 && !u.stops.some((s) => s.caseId === c.id))
-      .sort((a, b) => km(a.point, c.point) - km(b.point, c.point));
+      .sort((a, b) => (c.point ? km(a.point, c.point) - km(b.point, c.point) : 0));
     const crews = data.units.filter((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
-    const assign = form(
+    const assign = c.point && form(
       (b, f) => {
         const u = unit(b.unit);
         if (u)
@@ -994,17 +1059,27 @@ export async function start(api) {
       (!c.device || options[0]?.stops.length > 0) && h("label", { class: "tick" }, h("input", { type: "checkbox", name: "first" }), "Make this the next stop"),
       submit("Assign crew", "send"),
     );
-    assign.elements.unit.onchange = () => {
+    if (assign) assign.elements.unit.onchange = () => {
       const seats = assign.elements.seats;
       seats.value = seats.max = Math.min(need(c), free(unit(assign.elements.unit.value)));
     };
-    if (c.device) assign.className = "phone-assign";
+    if (c.device && assign) assign.className = "phone-assign";
+    const approve = (approved) => save("cases/" + c.id + "/approve", { approved, updated: c.updated }, () => {
+      notify(approved ? "Approved. This report now counts as verified." : "Approval removed.");
+      render(true);
+    });
     return [
       back("Emergencies"),
       description(c, true),
+      !c.closed && (c.approved
+        ? div("notice approved", icon("check", 20), h("span", {}, "Verified by the administrator."), !c.assigned && !c.picked && button("Undo", null, () => approve(false), "link"))
+        : button("Approve as verified", "check", () => approve(true), "approve")),
+      !c.closed && !c.point && div("notice caution needs-pin", icon("nopin", 22), div("", h("strong", {}, "This report has no location"),
+        h("p", {}, "Ask: “" + (reading(c.id)?.ask ?? "Please share your area and the nearest landmark.") + "”"),
+        button("Set pin on the map", "pin", () => placeCase(c), "primary"))),
       !c.device && analysis(c),
       ...crews.map((u) => button("View " + u.name, "boat", () => go("unit", u.id, "fleet"), "soft")),
-      !c.closed &&
+      !c.closed && c.point &&
         need(c) > 0 && [
           title(need(c) + " awaiting assignment", true),
           options.length
@@ -1106,7 +1181,7 @@ export async function start(api) {
           u.kind === "boat" ? vessel(52, 79) : model("team", 57),
           div(
             "",
-            h("strong", {}, u.name + (u.operator ? " · Phone operator" : u.demo ? " · Demo" : "")),
+            h("strong", {}, u.name + (u.operator ? " · Phone operator" : u.demo && !showcase ? " · Simulated" : "")),
             p(u.paused ? "Off duty" : sum(u.aboard) + "/" + u.capacity + " aboard · " + free(u) + " free"),
             h("small", {}, u.stops.length ? "Next: " + (report(u.stops[0].caseId)?.place ?? "") : u.aboard.length ? "Heading to " + (landmark(u.reliefId)?.name ?? "a relief point") : "Ready"),
           ),
@@ -1309,7 +1384,7 @@ export async function start(api) {
         free(u) > 0 &&
         !u.paused &&
         button("Assign another pickup", "add", () => {
-          query = priorityFilter = "";
+          query = priorityFilter = ringFilter = "";
           filter = "open";
           go("", "", "requests");
         }, "primary"),
@@ -1328,7 +1403,7 @@ export async function start(api) {
       !showcase && button("Add a place", "add", () => go("place"), "primary"),
       ...list.map((l) =>
         div("record" + (l.id === selected ? " on" : ""),
-          div("row", h("span", { class: "placename" }, model(l.kind, 42), h("strong", {}, l.name)), l.demo && pill("Demo", "demo")),
+          div("row", h("span", { class: "placename" }, model(l.kind, 42), h("strong", {}, l.name)), l.demo && !showcase && pill("Simulated", "demo")),
           l.capacity && div("room", div("meter", h("i", { style: { width: Math.min(100, (100 * (l.sheltered ?? 0)) / l.capacity) + "%" } })), h("small", {}, (l.sheltered ?? 0) + " of " + l.capacity + " places used")),
           l.note && h("small", {}, l.note),
           div("row", button("Show on map", "pin", () => map.focus(l.point), "link"), !showcase && button("Remove", "close", () => { if (confirm("Remove " + l.name + "?")) save("landmarks/" + l.id + "/remove", {}, () => notify("Place removed.")); }, "link danger")))),
@@ -1336,17 +1411,18 @@ export async function start(api) {
   }
   function demoPage() {
     const d = data.demo;
-    if (!d) return [back(), p("The demo is set up for Hyderabad.")];
+    if (!d) return [back(), p("The scenario is set up for Hyderabad.")];
     const run = (action, then) => save("demo", { action }, async () => { await refreshCity(); void refreshHeat(); then?.(); });
     return [
       back("Emergencies"),
-      title("Demo"),
-      p("Plays back reports based on real Hyderabad floods. A new one arrives every 25 seconds to 2 minutes. Demo boats follow your orders."),
+      title("Scenario"),
+      p("Plays simulated reports based on real Hyderabad floods. A new one arrives every 25 seconds to 2 minutes. Boats follow your orders."),
       d.on
         ? div("notice", icon("info", 20), d.left ? "Running. " + d.left + " reports still to come." : "Every report has arrived.")
         : null,
-      d.on ? button("Pause", "pause", () => run("stop", () => notify("Demo paused.")), "soft") : button(d.started ? "Resume" : "Start the demo", "play", () => run("start", () => { go("", "", "requests"); map.fit(); notify("The demo is running."); }), "primary"),
-      (d.started || data.cases.some((c) => c.device)) && button("Clear demo data", "reset", () => { if (confirm(showcase ? "Clear the demo, including phone reports and assignments? Boat 7 will stay connected." : "Remove every demo report, boat and place? Real records stay.")) run("clear", () => { map.home(); notify("Demo cleared."); }); }, "link danger"),
+      d.on ? button("Pause", "pause", () => run("stop", () => notify("Scenario paused.")), "soft") : button(d.started ? "Resume" : "Start the scenario", "play", () => run("start", () => { go("", "", "requests"); map.fit(); notify("The scenario is running."); }), "primary"),
+      d.on && d.left > 0 && button("Next report now", "add", nextReport, "soft"),
+      (d.started || data.cases.some((c) => c.device)) && button("Clear scenario data", "reset", () => { if (confirm(showcase ? "Clear the scenario, including phone reports and assignments? Boat 7 will stay connected." : "Remove every simulated report, boat and place? Real records stay.")) run("clear", () => { map.home(); notify("Scenario cleared."); }); }, "link danger"),
       title("Floods it is based on", true),
       ...(city?.floods ?? []).map((f) => h("button", { type: "button", class: "record summary", onclick: () => { showFloods = true; refreshHeat.render(); showFlood(f.id); } }, h("strong", {}, f.name), h("small", {}, new Date(f.date).toLocaleDateString("en-IN", { month: "long", year: "numeric" })))),
     ];
@@ -1441,9 +1517,9 @@ export async function start(api) {
       logged
         ? [showcase && admin && h("button", { type: "button", class: "connect soft", "aria-label": "Connect phones", onclick: () => pairDevices(api, notify) },
               icon("app", 19), h("span", {}, "Connect phones"), data.operatorOnline && h("i", { title: "Boat 7 connected" })),
-           data.demo ? h("button", { type: "button", class: "demo-button " + (data.demo.on ? "demo-on" : "soft"), "aria-label": data.demo.on ? "Demo is running. Open demo controls" : "Open demo controls", onclick: () => go("demo") }, icon("plan", 18), h("span", {}, data.demo.on ? "Demo on" : "Demo")) : showcase && pill("Demo", "demo"),
+           data.demo ? h("button", { type: "button", class: "demo-button " + (data.demo.on ? "demo-on" : "soft"), "aria-label": data.demo.on ? "Scenario is running. Open scenario controls" : "Open scenario controls", onclick: () => go("demo") }, icon("plan", 18), h("span", {}, data.demo.on ? "Scenario on" : "Scenario")) : null,
            h("button", { type: "button", class: "link signout", "aria-label": "Sign out", onclick: logout }, icon("lock", 18), h("span", {}, "Sign out"))]
-        : showcase ? [pill("Hyderabad demo", "demo"), resident && emergency()] : emergency(),
+        : showcase ? [pill("Hyderabad", "demo"), resident && emergency()] : emergency(),
     );
     const waiting = data.cases.filter((c) => c.device && !c.closed && (c.people ? need(c) > 0 : !c.reviewed)).sort((a, b) => b.created - a.created);
     const newest = waiting[0];
@@ -1493,7 +1569,7 @@ export async function start(api) {
     const u = unit(selected);
     if ($("phone-crew")) $("phone-crew").textContent = (data.units.find((x) => x.operator)?.name ?? "Phone crew") + (data.operatorOnline ? " · Online" : " · Offline");
     if (u && $("fix-time")) {
-      $("fix-time").textContent = (u.demo && !u.operator ? "Demo" : u.source === "gps" ? "GPS" : "Manual") + " · " + age(u.measured);
+      $("fix-time").textContent = (u.demo && !u.operator ? "Automatic" : u.source === "gps" ? "GPS" : "Manual") + " · " + age(u.measured);
       $("fix-coordinates").textContent =
         coord(u.point) +
         (u.point.accuracy ? " ±" + Math.round(u.point.accuracy) + " m" : "") +
@@ -1504,7 +1580,7 @@ export async function start(api) {
       notice.textContent =
         (isOffline
           ? "Connection lost."
-          : showcase ? "Demo only. Use fictional details."
+          : showcase ? "Simulation. Use fictional details."
           : api.deskActive
             ? "This desk is independent of emergency services."
             : "No recent administrator connection.") + " For immediate help in India, call 112.";

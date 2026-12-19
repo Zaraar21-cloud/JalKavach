@@ -12,7 +12,8 @@ const schema = z.object({
     places: z.array(place),
     fleet: z.array(z.object({ name: z.string(), kind: z.enum(["boat", "team"]), capacity: z.int(), ...spot })),
     opening: z.int(),
-    reports: z.array(z.object({ event: z.string(), from: z.string(), place: z.string(), ...spot, people: z.int().min(0),
+    // Some callers never say where they are. Those reports have no coordinates.
+    reports: z.array(z.object({ event: z.string(), from: z.string(), place: z.string(), lat: spot.lat.optional(), lng: spot.lng.optional(), people: z.int().min(0),
       depth: z.enum(["unknown", "ankle", "knee", "waist", "chest"]), priority: z.enum(["critical", "urgent", "standard"]), text: z.string().max(480) })),
   }),
 });
@@ -23,5 +24,6 @@ export function loadCity(id = "hyderabad"): CityFile {
   const events = new Set(city.floods.map((f) => f.id));
   const lost = city.demo.reports.find((r) => !events.has(r.event));
   if (lost) throw Error("Demo report without a recorded flood: " + lost.event);
+  if (city.demo.reports.some((r) => (r.lat === undefined) !== (r.lng === undefined))) throw Error("A demo report has half a location.");
   return city;
 }

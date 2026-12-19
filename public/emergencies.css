@@ -155,3 +155,75 @@
   .queue .suggestions summary { gap: 5px; padding: 10px 7px; font-size: 13px; }
   .queue-search input[type=search]::placeholder { font-size: 13px; }
 }
+
+/* Report rings. Their colours stay apart from the four priority colours. */
+.rings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.ring-total { --accent: #102c49; }
+.ring-verified { --accent: #217a37; }
+.ring-unverified { --accent: #7440bd; }
+.ring-located { --accent: #0878ad; }
+.ring-unlocated { --accent: #5a6773; }
+.rings .ring {
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px 0 6px;
+  min-width: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 620;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.rings .ring:hover { background: var(--subtle); }
+.rings .ring[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 12%, white); color: var(--accent); }
+.ring .dial { position: relative; width: 60px; height: 60px; display: grid; place-content: center; justify-items: center; color: var(--accent); }
+.ring .dial > svg:first-child { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke: var(--accent); stroke-width: 5; }
+.ring .track { opacity: 0.16; }
+.ring .arc { stroke-dasharray: 100; stroke-dashoffset: var(--to); animation: ring-fill 0.8s ease-out var(--lag) backwards; }
+.ring .dial strong { font-size: 20px; line-height: 1; letter-spacing: -0.03em; color: var(--ink); }
+.ring .dial em {
+  position: absolute;
+  top: -4px;
+  right: -7px;
+  padding: 2px 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: white;
+  font: 750 12px/1.2 Archivo, sans-serif;
+  animation: ring-badge 2.6s ease-out var(--lag) both;
+}
+.ring.up .dial::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  animation: ring-wave 1.1s ease-out var(--lag) both;
+}
+@keyframes ring-fill { from { stroke-dashoffset: var(--from); } }
+@keyframes ring-badge { 0% { opacity: 0; transform: translateY(8px) scale(0.6); } 12%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-5px); } }
+@keyframes ring-wave { from { opacity: 0.8; transform: none; } to { opacity: 0; transform: scale(1.4); } }
+.queue .emergency-row.arriving { animation: row-arrive 2.6s ease-out var(--lag) backwards; }
+@keyframes row-arrive { 0%, 35% { background: var(--wash); border-color: var(--accent); } }
+.pill.verified { background: #e2f4e5; color: #1b662e; }
+.pill.lost { background: #e8ebee; color: #46525e; }
+.tags { flex-wrap: wrap; }
+.approve { background: #217a37; color: white; }
+.approve:hover { background: #1b662e; }
+.notice.approved { display: flex; flex-direction: row; align-items: center; background: #e2f4e5; color: #1b662e; }
+.notice.approved .link { margin-left: auto; }
+.needs-pin > div { display: grid; gap: 8px; flex: 1; }
+.nowhere { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 14px; font-weight: 620; }
+@media (max-width: 370px) {
+  .ring .dial { width: 50px; height: 50px; }
+  .ring .dial strong { font-size: 17px; }
+  .rings .ring { font-size: 12px; white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring .arc, .ring.up .dial::before, .queue .emergency-row.arriving { animation: none; }
+  .ring.up .dial::before { display: none; }
+  .ring .dial em { animation: none; }
+}

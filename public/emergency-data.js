@@ -7,6 +7,19 @@ export const categories = {
   info: { label: "Info", symbol: "observation", hint: "Flood observations" },
 };
 const bands = Object.keys(categories);
+
+// Every report is in exactly one half of each pair, so verified + unverified and
+// located + unlocated both add up to the total. Verified means the administrator approved it.
+export const rings = {
+  total: { label: "Total", symbol: "reports", hint: "Every report received", has: () => true },
+  verified: { label: "Verified", symbol: "check", hint: "Approved by the administrator", has: (c) => !!c.approved },
+  unverified: { label: "Unverified", symbol: "ask", hint: "Waiting for approval", has: (c) => !c.approved },
+  located: { label: "Location", symbol: "pin", hint: "Reports with a point on the map", has: (c) => !!c.point },
+  unlocated: { label: "No location", symbol: "nopin", hint: "Reports that still need a point", has: (c) => !c.point },
+};
+export function ringCounts(cases) {
+  return Object.fromEntries(Object.entries(rings).map(([key, { has }]) => [key, cases.filter(has).length]));
+}
 export function urgency(c, reading) {
   const reported = c.priority === "critical" ? "critical" : c.priority === "urgent" ? "high" : c.people ? "moderate" : "info";
   const suggested = bands.indexOf(reading?.band);
@@ -14,7 +27,7 @@ export function urgency(c, reading) {
 }
 
 const normalize = (text) => text.normalize("NFKC").toLowerCase();
-export function emergencies(data, scope = "open", band = "", query = "") {
+export function emergencies(data, scope = "open", band = "", query = "", ring = "") {
   const counts = { critical: 0, high: 0, moderate: 0, info: 0 };
   const order = new Map((data.brief?.order ?? []).map((id, i) => [id, i]));
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
@@ -31,11 +44,12 @@ export function emergencies(data, scope = "open", band = "", query = "") {
     if (!c.closed) open++;
     if (c.device) devices++;
     if ((scope === "devices" && !c.device) || (scope === "closed" && !c.closed) || (scope === "open" && c.closed)) continue;
+    if (ring && !rings[ring].has(c)) continue;
     counts[key]++;
     if (band && key !== band) continue;
     if (terms.length) {
       const text = normalize([c.place, c.details, "#" + c.id.slice(0, 6), c.priority, categories[key].label,
-        crews.get(c.id), c.depth, c.closed, r?.summary, c.device ? "phone" : "", r?.tier === "weak" ? "unverified" : ""].join(" "));
+        crews.get(c.id), c.depth, c.closed, r?.summary, c.device ? "phone" : "", c.approved ? "approved" : "unverified", r?.tier === "weak" ? "weak evidence" : "", c.point ? "" : "no location"].join(" "));
       if (!terms.every((word) => text.includes(word))) continue;
     }
     matches.push({ c, rank: bands.indexOf(key), handled: !!c.people && c.picked + c.assigned >= c.people });

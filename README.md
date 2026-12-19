@@ -21,10 +21,10 @@ A clean local `npm start` opens the disposable demo. Use `npm run demo` to reque
 
 1. On the laptop, open [Administrator](http://127.0.0.1:3000/admin) and choose **Hyderabad**. The local demo uses a built-in rehearsal code automatically. Five reports, six automated boats, two ground teams and one phone-operated boat share the desk. Boat 1 has an opening rescue in progress.
 2. Choose **Connect phones**. Scan the Resident QR code with one phone and the Operator code with the other. Both must be on the same network as the laptop. The crew enters the displayed four-digit rehearsal code for Boat 7.
-3. On the resident phone, choose **Demo pin** or **Set pin**, then **Request rescue**. Use a fictional landmark and four people. Submit the request. Regular HTTP on a phone uses manual pins. GPS requires a secure context.
+3. On the resident phone, choose **Sample pin** or **Set pin**, then **Request rescue**. Use a fictional landmark and four people. Submit the request. Regular HTTP on a phone uses manual pins. GPS requires a secure context.
 4. On the laptop, open the new phone report banner or **Emergencies → Phone**. Review the pin, relief point and available seats. Select **Assign crew**. Only Boat 7 can handle participating phones. The scenario timer cannot confirm anyone’s arrival, boarding or landing for this boat.
 5. On the operator phone, confirm arrival and board four people. Show the laptop’s 4/8 count. Send a second distinct request to reserve the other four places or record landing. The resident can follow each change in **My reports**.
-6. Open **Demo on** to pause the scenario or clear the exercise. Pausing leaves the phones connected. Clearing also removes participant reports and resets Boat 7. Use **Start the demo** for a fresh run.
+6. Open **Scenario on** to pause the scenario or clear the exercise. Pausing leaves the phones connected. Clearing also removes participant reports and resets Boat 7. Use **Start the scenario** for a fresh run.
 
 Rehearsal codes are public examples. Use fictional details only. The host serves participant pages on one private network interface. If phones cannot connect, check that the network allows device-to-device traffic, or switch to a personal hotspot and restart the demo. You can rehearse on the laptop using [Resident](http://127.0.0.1:3000/) and [Operator](http://127.0.0.1:3000/operator) in separate tabs.
 
@@ -44,7 +44,7 @@ A dashed line connects planned stops and manually entered route points. A solid 
 
 The demonstration draws on Hyderabad floods from October 2020 to September 2025. After the opening reports, more arrive every 25 seconds to two minutes. Approve a suggested crew to show an accelerated rescue along the street network. The route illustrates the exercise only.
 
-The people and messages in the demo are invented. The places, dates and what happened there come from the news reports in `data/hyderabad.json`. The five shelters marked September 2025 were really used. Their map positions are approximate. Relief points marked Demo are not official shelters.
+The people and messages in the demo are invented. The places, dates and what happened there come from the news reports in `data/hyderabad.json`. The five shelters marked September 2025 were really used. Their map positions are approximate. Relief points marked Simulated are not official shelters.
 
 ## Gemini
 
@@ -56,9 +56,13 @@ Put `GEMINI_API_KEY` in `.env` and restart. Gemini then reads each report, trans
 
 ## Emergencies
 
-Open **Emergencies** on the administrator desk. The heading counts all reports. Choose **Open**, **Closed**, **All** or, in the demo, **Phone** to see the priority totals for that group. Tap a priority to filter the list and highlight matching open pins. Tap it again to clear it. Search by place, report text, crew name or the six-character report reference. The match count changes as you type. **Dispatch suggestions** expands the crew recommendations.
+Open **Emergencies** on the administrator desk. The rings count every report received, as two pairs that each add up to the total: **Verified** and **Unverified**, **Location** and **No location**. Verified means the administrator approved the report or sent a crew to it. A ring pulses and shows what was added when its count goes up. Tap a ring to list its reports, and tap it again to clear it. While the demo runs, **Next report now** brings in the next report without waiting. Choose **Open**, **Closed**, **All** or, in the demo, **Phone** to see the priority totals for that group. Tap a priority to filter the list and highlight matching open pins. Tap it again to clear it. Search by place, report text, crew name or the six-character report reference. The match count changes as you type. **Dispatch suggestions** expands the crew recommendations.
 
-Critical reports appear first, followed by High, Moderate and Info. The desk keeps the higher of the submitted priority and the automated assessment. A standard flood observation with no pickup request starts as Info. An unverified report keeps its priority and carries a separate warning. The counters count submitted records, including possible repeats awaiting review.
+Critical reports appear first, followed by High, Moderate and Info. The desk keeps the higher of the submitted priority and the automated assessment. A standard flood observation with no pickup request starts as Info. A report with weak evidence keeps its priority and carries a separate warning until it is approved. The counters count submitted records, including possible repeats awaiting review.
+
+## Reports without a location
+
+A resident can tick **I don’t know where I am**. The report reaches the desk, stays off the map and cannot get a crew until it has a pin. The administrator sees a question to ask and sets the pin from the report. The resident can also add it in **My reports**. Nothing is placed by guesswork.
 
 ## Map and flood reports
 

@@ -39,7 +39,7 @@ export function crewEntry(submit) {
   return div("crew-entry",
     div("crew-art", vessel(62, 228)),
     h("h1", {}, "Join Boat 7"),
-    line("Hyderabad demo crew. Use the four-digit code shown on the laptop under Connect phones."),
+    line("Hyderabad crew. Use the four-digit code shown on the laptop under Connect phones."),
     h("form", { onsubmit: (event) => {
       event.preventDefault();
       submit(input.value);
@@ -66,8 +66,8 @@ export async function pairDevices(api, notify) {
       div("pair-grid",
         card("resident", "Resident", "/", "Set a pin, then request a rescue."),
         card("operator", "Operator", "/operator", pair.unit + " · Code " + pair.code)),
-      h("small", {}, "Demo only. Use fictional details and a map pin. GPS needs HTTPS on phones. If a link won’t open, check that the network allows devices to reach each other."),
-    ] : [line("No private network is available. Connect to Wi-Fi or a hotspot and restart the demo."),
+      h("small", {}, "Simulation. Use fictional details and a map pin. GPS needs HTTPS on phones. If a link won’t open, check that the network allows devices to reach each other."),
+    ] : [line("No private network is available. Connect to Wi-Fi or a hotspot and restart the app."),
       line("On this laptop, open / and /operator in separate tabs. " + pair.unit + " uses code " + pair.code + ".")]);
   document.body.append(box);
   box.addEventListener("close", () => box.remove());

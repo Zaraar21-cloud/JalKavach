@@ -24,7 +24,8 @@ const note = z.string().trim().max(480);
 const password = z.string().min(12).max(128);
 const severity = z.enum(["critical", "urgent", "standard"]);
 const report = z.strictObject({
-  point: fix,
+  point: fix.optional(), // someone who does not know where they are can still ask for help
+  city: name.optional(), // which desk receives a report without a point
   place: name,
   details: note,
   priority: severity,
@@ -56,7 +57,7 @@ const hash = (secret: string, salt = id()) => salt + "." + scryptSync(secret, sa
 const matches = (secret: string, saved: string) =>
   timingSafeEqual(Buffer.from(hash(secret, saved.split(".")[0])), Buffer.from(saved));
 type Point = z.infer<typeof fix>;
-type Case = z.infer<typeof report> & {
+type Case = Omit<z.infer<typeof report>, "city"> & {
   id: string;
   owner: string;
   created: number;
@@ -64,6 +65,8 @@ type Case = z.infer<typeof report> & {
   safe: number;
   closed?: string;
   reviewed?: boolean;
+  approved?: boolean; // the administrator accepted it as true. Closing a false report never sets this
+  located?: "officer" | "resident"; // who added the point later
   updated: number;
   city: string;
   same?: string; // joined to this case because both describe one rescue
@@ -110,6 +113,7 @@ type State = {
 };
 type Role = { role: "super" | "admin" | "operator"; city: string; unitId?: string; until: number };
 const DEMO_CITY = "hyderabad";
+const NO_PLACE = "Location not given"; // replaced once the report has a pin
 // Public rehearsal codes. These are valid only for the in-memory showcase.
 const DESK_CODE = "4826", BOAT_CODE = "2718", PHONE_BOAT = "Boat 7";
 const PHONE_START = { lat: 17.386, lng: 78.498 };
@@ -346,8 +350,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       },
       report(r, age) {
         const created = Date.now() - age;
+        const spot = r.lat === undefined || r.lng === undefined ? {} : { point: { lat: r.lat, lng: r.lng, accuracy: 14 } };
         change("Resident", home.id, (d) => {
-          d.cases.push({ id: id(), owner: digest("demo:" + r.from), city: home.id, demo: true, event: r.event, created, updated: created, picked: 0, safe: 0, phone: "", place: r.place, details: r.text, people: r.people, depth: r.depth, priority: r.priority, point: { lat: r.lat, lng: r.lng, accuracy: 14 } });
+          d.cases.push({ id: id(), owner: digest("demo:" + r.from), city: home.id, demo: true, event: r.event, created, updated: created, picked: 0, safe: 0, phone: "", place: r.place, details: r.text, people: r.people, depth: r.depth, priority: r.priority, ...spot });
           d.demo = { on: true, next: demo.next + 1 };
           return "Received " + (r.people ? "rescue request" : "flood report") + " · " + r.place;
         }, true);
@@ -364,7 +369,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       if (action === "clear") {
         demo.reset();
         const gone = new Set(d.cases.filter((c) => c.demo).map((c) => c.id));
-        check(!d.units.some((u) => !u.demo && [...u.stops, ...u.aboard].some((s) => gone.has(s.caseId))), "A real crew is on a demo case. Finish it first.");
+        check(!d.units.some((u) => !u.demo && [...u.stops, ...u.aboard].some((s) => gone.has(s.caseId))), "A real crew is on a simulated case. Finish it first.");
         d.cases = d.cases.filter((c) => !c.demo);
         // A real person on a demo boat goes back to the queue.
         for (const ride of d.units.filter((u) => u.demo).flatMap((u) => u.aboard)) {
@@ -394,7 +399,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
             d.units.push({ ...u, id: id(), city: home.id, demo: true, auth: hash(id()), point: { lat, lng }, measured: Date.now(), source: "manual", stops: [], aboard: [], trail: [], paused: false, arrived: false });
         d.demo = { on: true, next: demo.next };
       }
-      return { start: "Started the demo", stop: "Paused the demo", clear: "Cleared the demo" }[action];
+      return { start: "Started the scenario", stop: "Paused the scenario", clear: "Cleared the scenario" }[action];
     }, true);
     if (action === "start") {
       const opening = showcase && demo.next === 0;
@@ -421,7 +426,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   );
   api.get("/pair", (_req, res) => {
     staff(res, true);
-    check(showcase, "Device pairing is only available in the demo.", 404);
+    check(showcase, "Device pairing is only available in the local simulation.", 404);
     const origin = showcase.phoneOrigin;
     const qr = (path: string) => {
       if (!origin) return null;
@@ -445,8 +450,10 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/demo", (req, res) => {
     const who = staff(res, true);
-    check(who.city === home.id, "The demo is set up for Hyderabad.", 404);
-    setDemo(z.strictObject({ action: z.enum(["start", "stop", "clear"]) }).parse(req.body).action);
+    check(who.city === home.id, "The scenario is set up for Hyderabad.", 404);
+    const { action } = z.strictObject({ action: z.enum(["start", "stop", "clear", "next"]) }).parse(req.body);
+    if (action === "next") check(demo.send(), "Start the scenario first, or clear it if every report has arrived.");
+    else setDemo(action);
     res.json({ ok: true });
   });
 
@@ -513,7 +520,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     // The owner's passphrase opens every city. A city passphrase opens only its own desk.
     const top = envAdmin || state.admin;
     const saved = b.role === "operator" ? [u?.auth] : b.role === "super" ? [top] : [city.auth, top];
-    check(saved.some((s) => s && matches(b.password, s)), showcase ? "Check the four-digit demo code." : "Check the name and passphrase.", 401);
+    check(saved.some((s) => s && matches(b.password, s)), showcase ? "Check the four-digit code." : "Check the name and passphrase.", 401);
     if (showcase && b.role === "admin" && !state.demo) setDemo("start");
     const token = id() + id();
     sessions.set(digest("Bearer " + token), { role: b.role, city: u?.city ?? city.id, unitId: u?.id, until: Date.now() + 8 * 3600000 });
@@ -531,7 +538,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   api.post("/nearby", (req, res) => {
     const p = point.parse(req.body);
     const now = Date.now();
-    const close = state.cases.filter((c) => !rumour(c) && recent(c, now) && haversineKm(c.point, p) <= 1);
+    const close = state.cases.filter((c) => !rumour(c) && recent(c, now) && !!c.point && haversineKm(c.point, p) <= 1);
     res.json({ count: close.length, ...(close.some((c) => c.demo) ? { demo: true } : {}) });
   });
   api.get("/mine", (_req, res) => {
@@ -543,7 +550,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const { owner, ...own } = c;
           const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
           const to = state.landmarks.find((l) => l.id === unit?.reliefId);
-          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
+          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), ...(c.point ? { crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
         })
         .reverse(),
     );
@@ -553,8 +560,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const owner = res.locals.owner,
       now = Date.now(),
       ref = id(),
-      city = cityAt(b.point);
-    check(city, "JalKavach has no rescue desk near this place yet. In India, call 112.", 422);
+      city = b.point ? cityAt(b.point) : state.cities.find((c) => c.id === b.city) ?? (state.cities.length === 1 ? state.cities[0] : undefined);
+    check(city, b.point ? "JalKavach has no rescue desk near this place yet. In India, call 112." : "Choose a city or set a pin. In India, call 112 for immediate help.", 422);
     check(
       !state.cases.some(
         (c) =>
@@ -562,7 +569,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           !c.closed &&
           now - c.created < 30000 &&
           c.people === b.people &&
-          haversineKm(b.point, c.point) < 0.05,
+          (b.point && c.point ? haversineKm(b.point, c.point) < 0.05 : !b.point && !c.point),
       ),
       "You already sent this report. Check My reports.",
     );
@@ -571,6 +578,29 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       return "Received " + (b.people ? "rescue request" : "flood report") + " · " + ref.slice(0, 6);
     });
     res.status(201).json({ id: ref });
+  });
+  // A missing location is never guessed. The person who reported it or the administrator sets the pin.
+  api.post("/cases/:id/locate", (req, res) => {
+    const admin = !!res.locals.staff;
+    const desk = admin ? staff(res, true).city : null;
+    const p = fix.parse(req.body);
+    const found = state.cases.find((c) => c.id === req.params.id && (admin ? c.city === desk : c.owner === res.locals.owner));
+    check(found, "Report unavailable.", 404);
+    const city = state.cities.find((c) => c.id === found.city)!;
+    check(haversineKm(city.center, p) <= city.radiusKm, "That pin is outside " + city.name + ".", 422);
+    change(admin ? "Administrator" : "Resident", city.id, (d) => {
+      const c = d.cases.find((c) => c.id === found.id)!;
+      check(!c.closed && !c.point, "This report is closed or already has a location.");
+      c.point = p;
+      c.located = admin ? "officer" : "resident";
+      if (c.place === NO_PLACE) {
+        const [area] = city.id === home.id ? home.localities.map((l) => ({ l, km: haversineKm(l, p) })).filter((x) => x.km <= 1.5).sort((a, b) => a.km - b.km) : [];
+        c.place = area ? "Near " + area.l.name : "Pinned location";
+      }
+      c.updated = Math.max(c.updated + 1, Date.now());
+      return "Location set · " + c.place + " · " + c.id.slice(0, 6);
+    });
+    res.json({ ok: true });
   });
   api.post("/cases/:id/cancel", (req, res) => {
     change("Resident", state.cases.find((c) => c.id === req.params.id)?.city ?? home.id, (d) => {
@@ -618,7 +648,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/landmarks", (req, res) => {
     const { city } = staff(res, true);
-    check(!showcase, "The demo uses predefined relief points.", 403);
+    check(!showcase, "This simulation uses predefined relief points.", 403);
     const b = landmark.parse(req.body);
     change("Administrator", city, (d) => {
       d.landmarks.push({ id: id(), city, ...b });
@@ -628,7 +658,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/landmarks/:id/remove", (req, res) => {
     const { city } = staff(res, true);
-    check(!showcase, "The demo uses predefined relief points.", 403);
+    check(!showcase, "This simulation uses predefined relief points.", 403);
     change("Administrator", city, (d) => {
       const item = d.landmarks.find((l) => l.id === req.params.id && l.city === city);
       check(item, "That landmark is no longer available.");
@@ -640,7 +670,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/units", (req, res) => {
     const { city } = staff(res, true);
-    check(!showcase, "Use the dedicated phone crew for this demo.", 403);
+    check(!showcase, "Use the dedicated phone crew for this simulation.", 403);
     const b = unit.parse(req.body);
     change("Administrator", city, (d) => {
       check(
@@ -679,6 +709,19 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       c.closed = "Same rescue as " + to.place;
       c.updated = Math.max(c.updated + 1, Date.now());
       return "Joined " + c.place + " with " + to.place;
+    });
+    res.json({ ok: true });
+  });
+  api.post("/cases/:id/approve", (req, res) => {
+    const { city } = staff(res, true);
+    const b = z.strictObject({ approved: z.boolean(), updated: z.number() }).parse(req.body);
+    change("Administrator", city, (d) => {
+      const c = d.cases.find((c) => c.id === req.params.id && c.city === city);
+      check(c && !c.closed && c.updated === b.updated, "Report changed. Refresh and review it again.");
+      check(b.approved || (!assigned(d, c).length && !c.picked), "A crew is already on this report.");
+      c.approved = c.reviewed = b.approved;
+      c.updated = Math.max(c.updated + 1, Date.now());
+      return (b.approved ? "Approved" : "Approval removed") + " · " + c.place + " · " + c.id.slice(0, 6);
     });
     res.json({ ok: true });
   });
@@ -794,6 +837,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         if (b.action === "assign") {
           check(b.updated === undefined || b.updated === c.updated, "Report changed. Review the current request.");
           if (showcase) check(!!u.operator === !!c.device, "Boat 7 handles phone requests. Automated crews handle the scenario.");
+          check(c.point, "Set the location of this report before sending a crew.");
           check(!u.paused && !stop, "This crew is unavailable or already assigned here.");
           check(b.seats <= u.capacity - sum(u.aboard) - sum(u.stops), "Not enough free seats.");
           check(b.seats <= c.people - c.picked - sum(assigned(d, c)), "Fewer people now need a place.");
@@ -802,7 +846,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
             u.stops.unshift(next);
             u.arrived = false;
           } else u.stops.push(next);
-          c.reviewed = true;
+          c.reviewed = c.approved = true; // sending a crew accepts the report
           const to = d.landmarks.find((l) => l.id === b.reliefId && l.city === u.city && l.kind === "relief") ?? (u.reliefId ? undefined : shelterFor(d, u.city, c.point, b.seats));
           if (to) u.reliefId = to.id;
         } else if (b.action === "land") {
