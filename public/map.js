@@ -1,6 +1,8 @@
 import { h, icon, model } from "./dom.js";
 import { vessel } from "./vessel.js";
 import { shade } from "./flood-map.js";
+import { urgency, categories } from "./emergency-data.js";
+import { buildings } from "./buildings.js";
 
 const campusLabels = [
   ["Central Library", 17.456611, 78.6668054],
@@ -71,7 +73,7 @@ const onlineText = () => [
 ];
 
 export async function createMap(box, on) {
-  let map, GL,
+  let map, GL, depth, detailPoint,
     cells = [],
     heatMode = "off",
     selecting = false,
@@ -192,6 +194,11 @@ export async function createMap(box, on) {
       ["direction", "plan", "#1056b9", 3, [2, 2]],
     ])
       map.addLayer({ id, type: "line", source: "legs", filter: ["==", ["get", "kind"], filter], layout: { "line-cap": dash ? "butt" : "round", "line-join": "round" }, paint: { "line-color": color, "line-width": width, ...(dash ? { "line-dasharray": dash } : {}) } });
+    depth = buildings(map, box, heat, reduced, () => {
+      const firstMatch = matching && [...matching].find((id) => marks.has("case:" + id));
+      const target = matching ? marks.get("case:" + firstMatch)?.at : detailPoint;
+      return target && xy(target);
+    });
     void goOnline();
   } catch (error) {
     console.warn("Using the simple map:", error.message);
@@ -218,6 +225,7 @@ export async function createMap(box, on) {
       for (const id of ["river", "drain", "rail"]) map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], 13.5, 1, 14.5, 0]);
       map.addSource("world", { type: "vector", tiles: info.tiles, maxzoom: info.maxzoom });
       for (const l of onlineLayers()) map.addLayer(l, "past");
+      depth.online();
       for (const l of onlineText()) map.addLayer(l);
       // Where an online tile is missing, the bundled streets underneath still show.
       map.on("error", (e) => {
@@ -235,10 +243,10 @@ export async function createMap(box, on) {
     const z = map.getZoom();
     box.dataset.near = z >= 15.2 ? "close" : z >= 13.2 ? "mid" : "far";
   }
-  function focus(p, zoom = 15.4) {
+  function focus(p, zoom = 16.9) {
     if (!p) return;
     collapse();
-    map.easeTo({ center: xy(p), zoom, duration: reduced.matches ? 0 : 900 });
+    map.easeTo({ center: xy(p), zoom, pitch: depth?.pitch(zoom), duration: reduced.matches ? 0 : 900 });
     if (!GL) moved();
   }
   function fit(list = items) {
@@ -256,6 +264,14 @@ export async function createMap(box, on) {
 
   // Markers stay put between updates. Only what changed is rebuilt, so nothing flickers.
   const marks = new Map();
+  let matching = null;
+  function highlight(ids) {
+    if (!matching && !ids) return;
+    matching = ids ? new Set(ids) : null;
+    for (const [key, m] of marks) {
+      if (key.startsWith("case:")) m.el.classList.toggle("dimmed", !!matching && !matching.has(key.slice(5)));
+    }
+  }
   let seen;
   function mark(key, signature, p, build, cls = "") {
     seen.add(key);
@@ -351,15 +367,20 @@ export async function createMap(box, on) {
     }
     const cases = (data.cases || []).filter((c) => !c.closed),
       brief = data.brief?.cases ?? {};
+    detailPoint = point ?? cases.find((c) => c.id === selected)?.point ??
+      cases.find((c) => urgency(c, brief[c.id]) === "critical")?.point ?? cases[0]?.point;
     for (const c of cases) {
       const r = brief[c.id] ?? {},
-        level = r.tier === "weak" ? "unsure" : c.people > 0 && c.picked === c.people ? "covered" : !c.people ? "notice" : (r.band ?? c.priority),
+        level = c.people > 0 && c.picked === c.people ? "covered" : urgency(c, r),
         left = c.people - c.picked;
       if (!r.same) items.push(c.point);
-      mark("case:" + c.id, JSON.stringify([level, left, c.id === selected, !!r.same, c.assigned > 0, c.place]), c.point, () =>
-        h("button", { type: "button", class: "casepin level-" + level + (c.id === selected ? " chosen" : "") + (r.same ? " repeat" : "") + (c.assigned > 0 ? " coming" : ""), title: c.place, "aria-label": c.place + ", " + (level === "unsure" ? "not verified" : level), onclick: () => !selecting && on.select("case", c.id) },
-          h("span", {}, level === "covered" ? icon("check", 18) : level === "unsure" ? "?" : c.people ? String(left) : icon("water", 17)),
+      const weak = r.tier === "weak";
+      const pin = mark("case:" + c.id, JSON.stringify([level, left, weak, c.id === selected, !!r.same, c.assigned > 0, c.place]), c.point, () =>
+        h("button", { type: "button", class: "casepin level-" + level + (c.id === selected ? " chosen" : "") + (r.same ? " repeat" : "") + (c.assigned > 0 ? " coming" : ""), title: c.place, "aria-label": c.place + ", " + (categories[level]?.label ?? "Boarded") + (weak ? ", unverified" : ""), onclick: () => !selecting && on.select("case", c.id) },
+          h("span", {}, level === "covered" ? icon("check", 18) : c.people ? String(left) : icon("water", 17)),
+          weak && h("em", {}, "?"),
           c.id === selected && h("b", {}, c.place)), "reportmarker");
+      pin.el.classList.toggle("dimmed", !!matching && !matching.has(c.id));
     }
     for (const u of data.units || []) {
       items.push(u.point);
@@ -409,20 +430,23 @@ export async function createMap(box, on) {
   }
   return {
     update,
+    highlight,
     focus,
     fit,
     setCity(next) {
       city = next;
       moved();
     },
-    home: (quick = false) => (quick && GL ? map.jumpTo({ center: xy(city.center), zoom: cityZoom() }) : focus(city.center, cityZoom())),
+    home: (quick = false) => (quick && GL ? map.jumpTo({ center: xy(city.center), zoom: cityZoom(), pitch: 0 }) : focus(city.center, cityZoom())),
     river: () => focus(river, Math.min(14, Math.max(12.8, Math.log2((box.clientWidth * 360) / (512 * 0.047))))),
     zoom: (d) => {
       collapse();
-      map.easeTo({ zoom: map.getZoom() + d, duration: reduced.matches ? 0 : 200 });
+      const zoom = map.getZoom() + d;
+      map.easeTo({ zoom, pitch: depth?.pitch(zoom), duration: reduced.matches ? 0 : 200 });
     },
     select: (v) => {
       selecting = v;
+      depth?.select(v);
       box.classList.toggle("choosing", v);
     },
     center: () => {

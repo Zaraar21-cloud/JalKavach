@@ -2,6 +2,7 @@ import { h, icon, mount, model } from "./dom.js";
 import { floodControls } from "./flood-map.js";
 import { createMap, POLL } from "./map.js";
 import { cityDirectory, crewEntry, pairDevices } from "./showcase.js";
+import { categories, emergencies, urgency } from "./emergency-data.js";
 import { vessel } from "./vessel.js";
 
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,10 @@ const priorities = [
   ["standard", "Standard · no immediate danger"],
 ];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
-const severity = (c) => pill(cap(c.priority), c.priority);
+const severity = (c, reading) => {
+  const key = urgency(c, reading), group = categories[key];
+  return h("span", { class: "priority-tag band-" + key, title: group.hint }, icon(group.symbol, 16), group.label);
+};
 const km = (a, b) => {
   const x = (a.lng - b.lng) * Math.cos((a.lat * Math.PI) / 180) * 111.32,
     y = (a.lat - b.lat) * 110.57;
@@ -90,6 +94,9 @@ export async function start(api) {
   let tab = resident ? "home" : admin ? "requests" : owner ? "cities" : "crew",
     view = "",
     filter = "open",
+    priorityFilter = "",
+    query = "",
+    showMoves = false,
     selected = "";
   let data = { cases: [], units: [], landmarks: [], events: [] },
     access = {},
@@ -136,6 +143,9 @@ export async function start(api) {
   };
   addEventListener("pagehide", stopGps);
   function resetStaff() {
+    query = priorityFilter = "";
+    filter = "open";
+    showMoves = false;
     $("pair-devices")?.close();
     stopGps();
     locateId++;
@@ -224,7 +234,7 @@ export async function start(api) {
     if (fresh) {
       notify("New phone report · " + fresh.place);
       void refreshHeat();
-      if (!view && tab === "requests" && filter === "open") content.scrollTop = 0;
+      if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter) content.scrollTop = 0;
     }
     if (role === "operator" && api.token && data.units[0] && !picking && view !== "move" && (!fitted || before !== nextLeg(data.units[0]))) {
       fitRoute(data.units[0]);
@@ -356,6 +366,7 @@ export async function start(api) {
     ["My location", () => (point ? map.focus(point, 16) : askLocation())],
     ["Whole city", () => map.home()],
     ["Musi River", () => map.river()],
+    ["Sreenidhi campus", () => map.focus({ lat: 17.4556, lng: 78.6668 })],
     ["Everything open", () => map.fit()],
   ]) {
     region.append(
@@ -812,11 +823,9 @@ export async function start(api) {
       ),
     ];
   }
-  function gemini() {
+  function gemini(list) {
     const b = data.brief;
-    if (!b) return null;
-    const on = b.gemini.on && !b.gemini.down,
-      list = b.suggestions.filter((x) => report(x.caseId) && !report(x.caseId).device && unit(x.unitId) && need(report(x.caseId)) >= x.seats);
+    const on = b.gemini.on && !b.gemini.down;
     const send = (x) => ({ action: "assign", caseId: x.caseId, updated: report(x.caseId).updated, seats: x.seats, first: false, ...(x.reliefId ? { reliefId: x.reliefId } : {}) });
     const all = async () => {
       sendingAll = true;
@@ -844,56 +853,87 @@ export async function start(api) {
       ...b.checks.filter((x) => report(x.caseId)).slice(0, 2).map((x) => h("button", { type: "button", class: "checkline", onclick: () => go("case", x.caseId) }, icon("ask", 20), h("span", {}, h("strong", {}, "Check first"), h("small", {}, x.question)), icon("next", 16))));
   }
   function requests() {
-    const order = new Map((data.brief?.order ?? []).map((id, i) => [id, i]));
-    const list = data.cases
-      .filter((c) => filter === "devices" ? c.device : filter === "closed" ? c.closed : !c.closed && (filter === "open" || ["critical", "high"].includes(reading(c.id)?.band ?? (c.priority === "standard" ? "" : "high"))))
-      .sort((a, b) => Number(handled(a)) - Number(handled(b)) || c_order(a) - c_order(b) || b.created - a.created);
-    function handled(c) {
-      return c.people > 0 && need(c) <= 0;
+    const initial = emergencies(data, filter, priorityFilter, query);
+    const { counts, open, total, devices } = initial;
+    const scopes = [
+      ["open", "Open", open],
+      ...(showcase ? [["devices", "Phone", devices]] : []),
+      ["closed", "Closed", total - open],
+      ["all", "All", total],
+    ];
+    const listing = div("emergency-list");
+    const results = h("small", { role: "status", class: "result-count" });
+    const clear = button("", "close", () => { search.value = ""; search.focus(); update(); }, "clear-search");
+    clear.setAttribute("aria-label", "Clear search");
+    const search = h("input", { type: "search", value: query, autocomplete: "off", maxlength: 140,
+      "data-k": "search", "aria-label": "Search emergencies",
+      placeholder: "Search place, message, crew or ID", oninput: update });
+    const reset = () => { query = priorityFilter = ""; filter = "open"; render(true); };
+    const summary = data.brief;
+    const suggestions = summary?.suggestions.filter((x) => report(x.caseId) && !report(x.caseId).device &&
+      unit(x.unitId) && need(report(x.caseId)) >= x.seats) ?? [];
+    const moves = summary && filter === "open" && h("details", {
+      class: "suggestions", open: showMoves,
+      ontoggle: (e) => { if (e.target.isConnected) showMoves = e.target.open; },
+    }, h("summary", {}, icon("chip", 18),
+      h("strong", {}, "Dispatch suggestions" + (suggestions.length ? " (" + suggestions.length + ")" : "")),
+      h("small", {}, summary.gemini.on && !summary.gemini.down ? "Gemini" : "Rules"), icon("down", 16)), gemini(suggestions));
+
+    function update() {
+      query = search.value;
+      show(emergencies(data, filter, priorityFilter, query).rows);
     }
-    function c_order(c) {
-      return filter === "closed" ? 0 : (order.get(c.id) ?? -1);
+    function show(rows) {
+      clear.hidden = !query;
+      const narrowed = !!(query.trim() || priorityFilter);
+      if (moves) moves.hidden = narrowed;
+      results.hidden = !narrowed;
+      results.textContent = rows.length + (rows.length === 1 ? " match" : " matches") +
+        (priorityFilter ? " · " + categories[priorityFilter].label : "");
+      const waitingForPhone = !narrowed && filter === "devices";
+      listing.replaceChildren(...(rows.length ? rows.map(emergencyRow) : [
+        empty(waitingForPhone ? "No phone reports yet" : narrowed ? "No matches" : "No reports here",
+          waitingForPhone ? "Connect a resident phone to send a practice request." :
+          narrowed ? "Try another place, crew or report ID." : "New reports appear under Open.", "search"),
+        (narrowed || filter !== "open") && button("Reset filters", "reset", reset, "soft"),
+      ].filter(Boolean)));
+      map.highlight(narrowed || filter === "devices" || filter === "closed" ? rows.map((c) => c.id) : null);
     }
+    show(initial.rows);
     return [
-      title(showcase ? "Rescue requests" : "Who needs help first"),
-      div(
-        "filters",
-        ...[
-          ["open", "Open"],
-          ...(showcase ? [["devices", "Phone"]] : []),
-          ["urgent", "Urgent"],
-          ["closed", "Closed"],
-        ].map(([k, t]) =>
-          button(
-            t,
-            null,
-            () => {
-              filter = k;
-              render(true);
-            },
-            filter === k ? "current" : "",
-          ),
-        ),
-      ),
-      filter === "open" && gemini(),
-      !list.length && (filter === "devices" ? empty("No phone reports yet", "Connect a resident phone to send a practice request.", "app") : empty("No " + filter + " reports", filter === "open" ? "New reports appear here, most urgent first." : "Try a different filter.")),
-      ...list.map((c) => {
-        const r = reading(c.id);
-        return h(
-          "button",
-          { class: "record summary" + (r?.same ? " repeat" : ""), onclick: () => go("case", c.id) },
-          div("row", h("span", { class: "tags" }, level(c, r), c.demo && pill(c.device ? "Phone demo" : "Demo", c.device ? "ok" : "demo")), h("small", {}, age(c.created))),
-          h("strong", {}, c.place),
-          div("row", h("span", {}, r?.same ? "Same rescue as " + (report(r.same)?.place ?? "another report") : !c.people ? "Flood report" : need(c) > 0 ? need(c) + " waiting, " + status(c).toLowerCase() : c.picked > c.safe ? c.picked - c.safe + " on board" : c.assigned ? "Crew on the way for " + c.assigned : "Landed"), r && r.reports > 1 && !r.same && h("small", { class: "count" }, icon("people", 15), r.sources === 1 ? r.reports + " copies of 1 message" : r.sources + " people reported this"), icon("next", 17)),
-          r && !r.same && r.flags[0] && h("small", { class: "flag" }, icon("contradiction", 16), r.flags[0]),
-        );
-      }),
+      div("queue-head", title("Emergencies"), h("span", {}, icon("reports", 17), total + (total === 1 ? " report" : " reports"))),
+      h("div", { class: "queue-scopes", role: "group", "aria-label": "Report status" },
+        scopes.map(([k, t, n]) => h("button", { type: "button", "data-k": "scope-" + k,
+          "aria-pressed": String(filter === k), onclick: () => { filter = k; priorityFilter = ""; render(true); } },
+          t, h("span", {}, n)))),
+      h("div", { class: "urgency-grid", role: "group", "aria-label": "Filter by priority" },
+        Object.entries(categories).map(([key, { label, symbol, hint }]) =>
+          h("button", { type: "button", class: "band-" + key, title: hint, "data-k": "band-" + key,
+            "aria-pressed": String(priorityFilter === key),
+            onclick: () => { priorityFilter = priorityFilter === key ? "" : key; render(true); } },
+          div("", icon(symbol, 20), h("strong", {}, counts[key])), h("span", {}, label)))),
+      div("queue-search", icon("search", 20), search, clear),
+      results, moves, listing,
     ];
   }
+  function emergencyRow(c) {
+    const r = reading(c.id);
+    const summary = c.closed ? status(c)
+      : r?.same ? "Possible repeat · " + (report(r.same)?.place ?? "review")
+      : !c.people ? "Flood report" : need(c) > 0 ? need(c) + " waiting"
+      : c.picked > c.safe ? c.picked - c.safe + " aboard"
+      : c.assigned ? "Crew assigned · " + c.assigned + " seats" : "Landed";
+    return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r),
+      "data-k": "report-" + c.id, onclick: () => go("case", c.id) },
+      div("row", h("span", { class: "tags" }, severity(c, r), c.demo && pill(c.device ? "Phone demo" : "Demo", c.device ? "ok" : "demo"),
+        r?.tier === "weak" && pill("Unverified", "unsure")), h("small", {}, age(c.created))),
+      h("strong", {}, c.place),
+      div("queue-meta", icon(c.closed ? "check" : c.people ? "people" : "water", 16), summary, h("small", {}, ref(c)), icon("next", 15)),
+      r && r.reports > 1 && !r.same && h("small", { class: "count" }, icon("people", 15), r.sources === 1 ? r.reports + " copies of 1 message" : r.sources + " independent reporters"),
+      r && !r.same && r.flags[0] && h("small", { class: "flag" }, icon("contradiction", 16), r.flags[0]));
+  }
   function level(c, r) {
-    if (!r) return severity(c);
-    if (r.tier === "weak") return pill("Not verified", "unsure");
-    return r.band ? pill(cap(r.band), r.band === "high" ? "urgent" : r.band === "moderate" ? "standard" : r.band) : pill("Information", "");
+    return h("span", { class: "tags" }, severity(c, r), r?.tier === "weak" && pill("Unverified", "unsure"));
   }
   function analysis(c) {
     const r = reading(c.id);
@@ -960,7 +1000,7 @@ export async function start(api) {
     };
     if (c.device) assign.className = "phone-assign";
     return [
-      back("Requests"),
+      back("Emergencies"),
       description(c, true),
       !c.device && analysis(c),
       ...crews.map((u) => button("View " + u.name, "boat", () => go("unit", u.id, "fleet"), "soft")),
@@ -1268,7 +1308,11 @@ export async function start(api) {
       admin &&
         free(u) > 0 &&
         !u.paused &&
-        button("Assign another pickup", "add", () => go("", "", "requests"), "primary"),
+        button("Assign another pickup", "add", () => {
+          query = priorityFilter = "";
+          filter = "open";
+          go("", "", "requests");
+        }, "primary"),
       !u.stops.length &&
         !count &&
         button(u.paused ? "Return to duty" : "Go off duty", "clock", () =>
@@ -1295,7 +1339,7 @@ export async function start(api) {
     if (!d) return [back(), p("The demo is set up for Hyderabad.")];
     const run = (action, then) => save("demo", { action }, async () => { await refreshCity(); void refreshHeat(); then?.(); });
     return [
-      back("Requests"),
+      back("Emergencies"),
       title("Demo"),
       p("Plays back reports based on real Hyderabad floods. A new one arrives every 25 seconds to 2 minutes. Demo boats follow your orders."),
       d.on
@@ -1386,6 +1430,9 @@ export async function start(api) {
   }
   function render(force = false) {
     const logged = !!api.token && !resident;
+    const queue = logged && admin && !view && tab === "requests";
+    $("panel").classList.toggle("queue", queue);
+    if (!queue) map.highlight(null);
     const gate = showcase && !logged && !resident && !owner;
     document.body.classList.toggle("entry", gate);
     atlas.inert = gate;
@@ -1405,7 +1452,7 @@ export async function start(api) {
         h("button", { class: "arrived", type: "button", onclick: () => go("case", newest.id, "requests") },
           icon("app"), div("", h("small", {}, waiting.length + (waiting.length === 1 ? " phone report" : " phone reports") + " · " + (data.operatorOnline ? "Boat 7 online" : "Boat 7 offline")), h("strong", {}, newest.place)), icon("next", 16)) : []);
     const tabs = [
-      ["requests", "Requests", "reports"],
+      ["requests", "Emergencies", "siren"],
       ["fleet", "Fleet", "boat"],
       ["places", "Relief", "house"],
       ["log", "Activity", "log"],

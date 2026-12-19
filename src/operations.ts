@@ -186,7 +186,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   app.get("/healthz", (_req, res) => res.json({ ok: true }));
   // Geometry is identical for every visitor. Compress once per process, then
   // let browsers revalidate stale copies using Express's entity tags.
-  for (const name of ["campus", "base", "region"]) {
+  for (const name of ["campus", "base", "region", "buildings"]) {
     let compressed: Buffer | undefined;
     app.get("/geo/" + name + ".json", (req, res, next) => {
       res.vary("Accept-Encoding");

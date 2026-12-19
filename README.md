@@ -22,7 +22,7 @@ A clean local `npm start` opens the disposable demo. Use `npm run demo` to reque
 1. On the laptop, open [Administrator](http://127.0.0.1:3000/admin) and choose **Hyderabad**. The local demo uses a built-in rehearsal code automatically. Five reports, six automated boats, two ground teams and one phone-operated boat share the desk. Boat 1 has an opening rescue in progress.
 2. Choose **Connect phones**. Scan the Resident QR code with one phone and the Operator code with the other. Both must be on the same network as the laptop. The crew enters the displayed four-digit rehearsal code for Boat 7.
 3. On the resident phone, choose **Demo pin** or **Set pin**, then **Request rescue**. Use a fictional landmark and four people. Submit the request. Regular HTTP on a phone uses manual pins. GPS requires a secure context.
-4. On the laptop, open the new phone report banner or **Requests → Phone**. Review the pin, relief point and available seats. Select **Assign crew**. Only Boat 7 can handle participating phones. The scenario timer cannot confirm anyone’s arrival, boarding or landing for this boat.
+4. On the laptop, open the new phone report banner or **Emergencies → Phone**. Review the pin, relief point and available seats. Select **Assign crew**. Only Boat 7 can handle participating phones. The scenario timer cannot confirm anyone’s arrival, boarding or landing for this boat.
 5. On the operator phone, confirm arrival and board four people. Show the laptop’s 4/8 count. Send a second distinct request to reserve the other four places or record landing. The resident can follow each change in **My reports**.
 6. Open **Demo on** to pause the scenario or clear the exercise. Pausing leaves the phones connected. Clearing also removes participant reports and resets Boat 7. Use **Start the demo** for a fresh run.
 
@@ -54,9 +54,17 @@ Put `GEMINI_API_KEY` in `.env` and restart. Gemini then reads each report, trans
 
 [Super administrator](http://127.0.0.1:3000/super) adds cities and sets a passphrase for each city administrator. The first passphrase you set up opens every city. A city passphrase opens only its own desk.
 
+## Emergencies
+
+Open **Emergencies** on the administrator desk. The heading counts all reports. Choose **Open**, **Closed**, **All** or, in the demo, **Phone** to see the priority totals for that group. Tap a priority to filter the list and highlight matching open pins. Tap it again to clear it. Search by place, report text, crew name or the six-character report reference. The match count changes as you type. **Dispatch suggestions** expands the crew recommendations.
+
+Critical reports appear first, followed by High, Moderate and Info. The desk keeps the higher of the submitted priority and the automated assessment. A standard flood observation with no pickup request starts as Info. An unverified report keeps its priority and carries a separate warning. The counters count submitted records, including possible repeats awaiting review.
+
 ## Map and flood reports
 
 The resident page asks for location and centres on the person. Before that, and on the desks, the map shows the city. Online, streets for any place come from OpenFreeMap in our own colours, which shows that service the area being viewed. Offline, the bundled map of Hyderabad takes over.
+
+Select an emergency or zoom in to see buildings where footprints are available. **2D** keeps the overhead view until you choose **3D** again. Pin placement always uses the overhead view. Devices without WebGL 2 keep the flat map. Heights are approximate and unsuitable for assessing water level or evacuation access. Bundled outlines cover the Sreenidhi campus and selected areas near the Musi, Tolichowki and Hafiz Baba Nagar. To refresh the district geometry, run the Overpass query in `scripts/buildings.mjs` and pass its JSON export to `node scripts/buildings.mjs <export.json>` using the actual file path.
 
 **Flood map** shows open reports from the last six hours, as water depth or number of reports. Colour spreads along nearby streets from each 220 m cell. Forwarded rumours are left out until an administrator reviews them. **Past floods** marks where the recorded floods happened. Selecting **Hide heatmap** clears the overlay. Unshaded areas may still be flooded. Colour is a summary of reports, not a surveyed boundary or a depth prediction.
 
