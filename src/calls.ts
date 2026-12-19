@@ -37,6 +37,7 @@ const reply = (...parts: string[]) => '<?xml version="1.0" encoding="UTF-8"?><Re
 const EARS: Record<Lang, [string, string]> = { en: [' speechModel="deepgram_nova-3"', ""], hi: ["", ""], te: ["", ""] };
 const DEPTHS = ["", "ankle deep", "knee deep", "waist deep", "chest deep"];
 
+// Every call is its own conversation. Neighbours share phones in a flood, so the number is not the person.
 type Live = { who: string; lang: Lang | null; steps: number; quiet: number; ear: 0 | 1; words: boolean; asked: Partial<Record<Line, number>>; now: Line; thinking?: Promise<void>; until: number };
 type Desk = Pick<Intake, "receive" | "needs" | "missed">;
 export class Calls {
@@ -80,13 +81,14 @@ export class Calls {
       c.quiet = 0;
       c.words = true;
       const answer = c.now === "what" || c.now === "again" ? heard : "(Asked: " + lines[c.now].en + ") " + heard;
-      c.thinking = this.#intake.receive({ via: "call", id: sid + ":" + c.steps, from: c.who, to: c.who, text: answer });
+      c.thinking = this.#intake.receive({ via: "call", id: sid + ":" + c.steps, from: sid, to: c.who, text: answer });
     }
     const done = await Promise.race([c.thinking.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), this.#wait).unref())]);
-    if (!done && c.steps < STEPS) return reply(speak(c.lang, lines.wait[c.lang]), '<Redirect method="POST">' + xml(next) + "</Redirect>");
+    // Every return trip uses up one of the ten steps, so wait on the line rather than come straight back.
+    if (!done && c.steps < STEPS) return reply(speak(c.lang, lines.wait[c.lang]), '<Pause length="3"/>', '<Redirect method="POST">' + xml(next) + "</Redirect>");
     c.thinking = undefined;
     // Each question is asked at most twice, the small ones once. Whatever is still open, the desk sees.
-    const asked = c.asked, need = this.#intake.needs("call", c.who).find((n) => (asked[n] ?? 0) < (n === "depth" || n === "landmark" || n === "again" ? 1 : 2));
+    const asked = c.asked, need = this.#intake.needs("call", sid).find((n) => (asked[n] ?? 0) < (n === "depth" || n === "landmark" || n === "again" ? 1 : 2));
     if (!need || c.steps >= STEPS) return this.#end(sid, c);
     return this.#ask(c, need, next, need === "place" && asked.place ? "unsure" : undefined);
   }
@@ -100,8 +102,8 @@ export class Calls {
   }
   #end(sid: string, c: Live): string {
     this.#live.delete(sid);
-    if (!c.words) this.#intake.missed("call", sid, c.who);
-    const lang = c.lang!, left = c.words ? this.#intake.needs("call", c.who) : ["again"];
+    if (!c.words) this.#intake.missed("call", sid, sid);
+    const lang = c.lang!, left = c.words ? this.#intake.needs("call", sid) : ["again"];
     return reply(speak(lang, lines[left.includes("again") ? "person" : left.includes("place") ? "lost" : "bye"][lang], last[this.#demo ? "demo" : "real"][lang]), "<Hangup/>");
   }
 }

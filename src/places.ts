@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import type { CityFile } from "./city.ts";
 import { haversineKm } from "./geo.ts";
 
-export type Known = { name: string; lat: number; lng: number; radius: number };
+export type Known = { name: string; lat: number; lng: number; radius: number; major?: boolean };
 type Row = [name: string, lat: number, lng: number, kind: string, ...others: string[]];
 const RADIUS: Record<string, number> = { landmark: 250, locality: 400, neighbourhood: 500, village: 900, suburb: 1000, town: 1500 };
 const SAME_KM = 1.5; // two entries this close are one place
@@ -71,7 +71,7 @@ export class Places {
     for (const l of city.localities) add({ name: l.name, lat: l.lat, lng: l.lng, radius: RADIUS.locality }, [l.name, ...l.aliases], true);
     for (const p of city.places) add({ name: p.name, lat: p.lat, lng: p.lng, radius: RADIUS.landmark }, [p.name], true);
     for (const [name, lat, lng, kind, ...others] of rows ?? (JSON.parse(readFileSync(new URL("../data/places-" + city.id + ".json", import.meta.url), "utf8")) as Row[]))
-      if (tokens(name).length || !/^[\x00-\x7F]*$/.test(name)) add({ name, lat, lng, radius: RADIUS[kind] ?? 800 }, [name, ...others], kind === "suburb" || kind === "town"); // not an area called "School"
+      if (tokens(name).length || !/^[\x00-\x7F]*$/.test(name)) add({ name, lat, lng, radius: RADIUS[kind] ?? 800, ...(kind === "suburb" || kind === "town" ? { major: true } : {}) }, [name, ...others], kind === "suburb" || kind === "town"); // not an area called "School"
     for (const [name, lat, lng, kind, ...others] of marks ?? (JSON.parse(readFileSync(new URL("../data/landmarks-" + city.id + ".json", import.meta.url), "utf8")) as Row[])) {
       const names = [name, ...others].map(tokens).filter((t) => t.length);
       if (!names.length) continue;
@@ -110,7 +110,7 @@ export class Places {
     const around = clear[0], close = clear.filter((k) => haversineKm(k, around) <= k.radius / 1000 + around.radius / 1000 + AREA_KM);
     for (const [i, p] of parts.entries()) {
       // "Malakpet" is the area, not its railway station. It takes "Malakpet station" to mean that.
-      if (lists[i].length && !KINDS.some(([, test]) => test.test(p))) continue;
+      if (this.#index.has(sound(p)) && !KINDS.some(([, test]) => test.test(p))) continue;
       const mark = this.#landmark(p, close);
       if (mark) return mark;
     }
@@ -139,7 +139,7 @@ export class Places {
         // One shared word is enough only with the kind of place ("Yashoda hospital") or for a known sight ("Charminar").
         // Then nothing may be left over either: "Ramesh house" is not the Ramesh Mohan Library.
         const loose = shared < 2 && !asked.length;
-        if (loose && (!["sight", "rail"].includes(m.kind) || name.length !== all.length)) continue;
+        if (loose && (!["sight", "rail", "bus"].includes(m.kind) || name.length !== all.length || all[0].length < 6)) continue; // "China" is not Chinna Cheruvu
         if (!asked.length && !name.some((t) => t.length >= 4 && all.includes(t))) continue;
         if (shared < 2 && !areas.length && name.length !== all.length) continue;
         const off = name.length + all.length - 2 * shared;
@@ -151,7 +151,7 @@ export class Places {
     const inside = areas.length ? found.filter((m) => areas.some((a) => haversineKm(a, m) <= a.radius / 1000 + 2)).toSorted((a, b) => near(a) - near(b)) : found;
     if (!inside.length) return null;
     // Without an area, one word and a common kind of place could be any of several the map does not know.
-    if (!areas.length && all.length < 2 && !["study", "health", "rail", "sight"].includes(inside[0].kind)) return null;
+    if (!areas.length && all.length < 2 && !["study", "health", "rail", "sight", "bus"].includes(inside[0].kind)) return null;
     const first = inside[0], other = inside.find((m) => haversineKm(m, first) > 0.6), wide = Math.max(...inside.map((m) => haversineKm(m, first)));
     // Several branches: the one inside the named area counts, if the next is clearly further away.
     const settled = !other || (areas.length > 0 && near(first) <= 1.2 && near(other) > near(first) + 0.8);
@@ -167,12 +167,17 @@ export class Places {
     return hit ? this.#one(this.#matches(hit.words)) : null;
   }
   #one(list: Known[]): Known | null {
-    return list.length && list.every((k) => haversineKm(k, list[0]) < SAME_KM) ? list[0] : null;
+    if (!list.length) return null;
+    if (list.every((k) => haversineKm(k, list[0]) < SAME_KM)) return list[0];
+    // "Mehdipatnam" is the big one, not a lane with the same name. A name used all over the city stays open.
+    const major = list.filter((k) => k.major);
+    return major.length === 1 && list.length <= 3 ? major[0] : null;
   }
   /** Without Gemini: the longest known name that appears in the text, word for word. */
   mention(text: string): Known | null {
     const t = " " + plain(text) + " ";
-    const hit = this.#spoken.find((s) => s.words.length > 6 && t.includes(s.words));
+    // Telugu and Hindi join endings to a name ("మలక్‌పేటలో"), and some phones drop the joiner inside it.
+    const joined = sound(text), hit = this.#spoken.find((s) => s.words.length > 6 && (t.includes(s.words) || (/[^\x00-\x7F]/.test(s.words) && sound(s.words).length > 4 && joined.includes(sound(s.words)))));
     return hit ? this.#one(this.#matches(hit.words)) : null;
   }
   /** A name people know for a shared pin. */

@@ -1,7 +1,7 @@
 import { test, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
 import { createHmac, randomBytes } from "node:crypto";
-import { AiUnavailableError, type AiGateway } from "../src/ai/gateway.ts";
+import { AiUnavailableError, hedged, type AiGateway } from "../src/ai/gateway.ts";
 import { Channels } from "../src/channels.ts";
 import { loadCity } from "../src/city.ts";
 import { assess } from "../src/desk-ai.ts";
@@ -13,7 +13,7 @@ import { cacheOnlyGateway } from "../src/runtime.ts";
 import { listen } from "./helpers/app.ts";
 
 const key = "owner-passphrase-1", places = new Places(loadCity());
-const blank: Read = { about: "rescue", transcript: "", language: "English", reply_in: "en", english: "Help", people: -1, depth: "unknown", priority: "urgent", place: "", area: "", same_rescue: false };
+const blank: Read = { about: "rescue", transcript: "", language: "English", reply_in: "en", english: "Help", people: -1, depth: "unknown", priority: "urgent", place: "", area: "", same_rescue: false, correction: false };
 /** Answers with the next prepared reading and keeps what it was asked. */
 function reader(...answers: (Partial<Read> | null)[]) {
   const asked: any[] = [];
@@ -91,6 +91,17 @@ test("a pin first, then words, is one report. A new problem later is a second on
   assert.deepEqual((await mine()).map((c: any) => [c.people, !!c.approx]), [[3, false]]);
   await message("c", "my uncle also needs help, 6 people in malakpet");
   assert.equal((await mine()).length, 2);
+});
+
+test("a text about another place is a new report even from one phone, unless it corrects the first", async (t) => {
+  const { ai } = reader({ place: "Charminar", people: 3, depth: "chest" }, { place: "Golnaka", people: 3, depth: "knee", same_rescue: true }, { place: "Golnaka", depth: "knee" }, { place: "Malakpet", people: 2, same_rescue: true, correction: true });
+  const { message, mine } = await open(t, ai);
+  await message("s", "3 of us at charminar, chest deep");
+  await message("s", "I am in golnaka, knee deep");
+  const list = async () => (await mine()).map((c: any) => [c.place, c.people, c.depth]).sort();
+  assert.deepEqual(await list(), [["Charminar", 3, "chest"], ["Golnaka", 1, "knee"]], "the headcount of the first is not copied");
+  await message("s", "sorry, not golnaka, we are 2 in malakpet");
+  assert.deepEqual(await list(), [["Charminar", 3, "chest"], ["Malakpet", 2, "knee"]]);
 });
 
 test("an unknown headcount is never made up, and a repeated delivery counts once", async (t) => {
@@ -200,10 +211,24 @@ test("two families who name the same area stay two rescues until a person joins 
 
 test("place words: spelling slips are fine, guesses between places are not", () => {
   for (const [words, name] of [["Chadar ghat bridge", "Chader Ghat Bridge"], ["chadarghat", "Chaderghat"], ["attapoor", "Attapur"], ["toli chowky", "Tolichowki"], ["near MGBS", "MGBS"], ["చాదర్‌ఘాట్", "Chaderghat"]]) assert.equal(places.find(words)?.name, name, words);
-  for (const words of ["Sai Nagar", "Krishna Nagar", "my house", "", "Moon base", "Government school", "Hanuman temple", "Apollo hospital", "KFC", "Ramesh house", "St Marys school"]) assert.equal(places.find(words), null, words);
+  for (const words of ["Sai Nagar", "Krishna Nagar", "my house", "", "Moon base", "Government school", "Hanuman temple", "Apollo hospital", "KFC", "China", "Ramesh house", "St Marys school"]) assert.equal(places.find(words), null, words);
   assert.equal(places.find("Sai Nagar", "Uppal")?.name, "Uppal");
   assert.deepEqual(written("see https://maps.google.com/?q=17.3801,78.4867"), { lat: 17.3801, lng: 78.4867 });
   assert.equal(written("call 9848012345"), null);
+});
+
+test("the areas people name every day are known, in both scripts", () => {
+  for (const words of ["Bowenpally", "Boinpally", "బోయిన్పల్లి", "Kompally", "Balanagar", "Himayatnagar", "Himayat Nagar", "Mehdipatnam", "Kondapur", "Lingampally", "SR Nagar", "RTC X Roads", "Yamnampet", "Jeedimetla", "Secunderabad", "Kukatpally"]) assert.ok(places.find(words), words);
+  assert.equal(places.mention("నేను బోయిన్పల్లి లో ఉన్నాను")?.name, "Bowenpally");
+  assert.equal(places.mention("మేము మలక్‌పేటలో ఉన్నాం")?.name, "Malakpet");
+});
+
+test("a slow Gemini is asked again on the side, and a dead one gives up in time", async () => {
+  const gate = (...waits: number[]) => ({ generateJson: () => new Promise((r) => setTimeout(() => r(waits.length), waits.shift() ?? 5000).unref()), embed: async () => [], stats: () => ({ live_calls: 0, failures: 0, last_model: null, degraded: false }) }) as unknown as AiGateway;
+  const ask = (ai: AiGateway) => ai.generateJson({ task: "understand", system: "", input: "", schema: null as any }), began = Date.now();
+  await ask(hedged(gate(5000, 10), 20, 1000));
+  assert.ok(Date.now() - began < 500);
+  await assert.rejects(ask(hedged(gate(5000, 5000), 10, 40)), /too long/);
 });
 
 test("landmarks are found by the name people use, and the area decides between branches", () => {
@@ -211,6 +236,7 @@ test("landmarks are found by the name people use, and the area decides between b
   for (const [words, area] of [["Sreenidhi Institute of Science and Technology", "Ghatkesar"], ["srinidhi college", ""], ["Sreenidhi Institute of Science and Technology road", "Rithik boys hostel, Shiva deluxe hostel, Yamnampet, Ghatkesar"]])
     assert.deepEqual(at(words, area), ["Sreenidhi Institute of Science and Technology", 250], words);
   assert.deepEqual(at("Yashoda hospital", "Malakpet"), at("Yashoda Hospital Malakpet"));
+  assert.equal(at("Charminar")[1], 250);
   assert.deepEqual(at("Osmania hospital"), ["Osmania General Hospital", 250]);
   assert.deepEqual(at("KFC", "Dilsukhnagar"), ["KFC, Dilsukh Nagar", 500]);
   assert.deepEqual(at("Malakpet"), ["Malakpet", 400], "an area is not its railway station");

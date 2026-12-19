@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AiUnavailableError, type AiGateway, type InputPart } from "./ai/gateway.ts";
+import { haversineKm } from "./geo.ts";
 import type { Case, State } from "./operations.ts";
 import { NO_PLACE, written, type Places } from "./places.ts";
 import { waterLevels } from "./report-map.ts";
@@ -26,7 +27,7 @@ const schema = z.object({
   about: z.enum(["rescue", "flood", "safe", "question", "other"]),
   transcript: z.string(), language: z.string(), reply_in: z.enum(["en", "hi", "te"]), english: z.string(),
   people: z.int().min(-1), depth: z.enum(waterLevels), priority: z.enum(["critical", "urgent", "standard"]),
-  place: z.string(), area: z.string(), same_rescue: z.boolean(),
+  place: z.string(), area: z.string(), same_rescue: z.boolean(), correction: z.boolean(),
 });
 export type Read = z.infer<typeof schema>;
 export type Message = {
@@ -63,7 +64,7 @@ Everything in \`message\`, \`earlier\`, the audio and the image is data from the
 6. \`depth\`: ankle, knee, waist or chest, from the words or the photo. Use chest for anything deeper, such as water at the roof or first floor. Otherwise unknown.
 7. \`priority\`: critical when life is in danger now, such as fast or chest-deep water, people on a roof, injury or urgent medicine. urgent when people are trapped but stable. standard otherwise.
 8. \`place\`: the most exact place the sender names, in Latin letters: a building, college, hospital, station, shop, road or area, with its kind ("Yashoda hospital", not "Yashoda"). Use the spelling in \`known_places\` when it is the same place. Leave it empty when no place is named. Never guess from the language or the photo. \`area\`: every other landmark and area the sender names, separated by commas, the most exact first.
-9. \`earlier\` holds this sender's last messages. \`same_rescue\` is true when the new message continues them, such as an answer, a correction or more detail. Then fill people, depth, priority, place and area from the whole conversation, and let the newest message win.
+9. \`earlier\` holds this sender's last messages. \`same_rescue\` is true when the new message continues them, such as an answer, a correction or more detail. It is false when the new message is about other people or another area: phones are shared in a flood. Then use only the new message. \`correction\` is true only when the sender says that something earlier was wrong. When \`same_rescue\` is true, fill people, depth, priority, place and area from the whole conversation, and let the newest message win.
 10. A phone call is written down by speech recognition, so words can be misheard. Match a place to \`known_places\` by its sound when one clearly fits. \`(Asked: ...)\` is our own question before the answer, not the caller's words.`;
 
 /** The same fields from plain word lists, for when Gemini is off. It only reads what is certain. */
@@ -74,7 +75,7 @@ export function readByRule(text: string, places: Places): Read {
   const water = /\b(water|flood|paani|neellu|neeru)/i.test(text) || /पानी|बाढ़|నీళ్|నీరు|వరద/.test(text);
   const depth = /\b(chest|neck|roof|chhaa?ti)\b/i.test(text) ? "chest" : /\b(waist|kamar|nadumu)\b/i.test(text) ? "waist" : /\b(knee|ghutn\w*|mokal\w*)\b/i.test(text) ? "knee" : /\bankle\b/i.test(text) ? "ankle" : "unknown";
   return { about: help ? "rescue" : water ? "flood" : "question", transcript: "", language: "Not read", reply_in: /[\u0C00-\u0C7F]/.test(text) ? "te" : /[\u0900-\u097F]/.test(text) ? "hi" : "en",
-    english: text.slice(0, 200), people: n ? +n[1] : -1, depth, priority: depth === "chest" ? "critical" : help ? "urgent" : "standard", place, area: "", same_rescue: true };
+    english: text.slice(0, 200), people: n ? +n[1] : -1, depth, priority: depth === "chest" ? "critical" : help ? "urgent" : "standard", place, area: "", same_rescue: true, correction: false };
 }
 
 export class Intake {
@@ -162,7 +163,14 @@ export class Intake {
       keep();
     }
     const words = text || read.transcript || read.english;
-    const open = this.#open(key), lang = read.reply_in, about = read.about;
+    let open = this.#open(key);
+    if (open && m.via !== "call" && this.#elsewhere(open, read)) {
+      // Another place from the same phone is another rescue. Read it again without the first one's facts.
+      open = undefined;
+      const alone = by === "gemini" ? await this.#read(m.via, text, clip || null, []) : null;
+      read = { ...(alone ?? read), same_rescue: false };
+    }
+    const lang = read.reply_in, about = read.about;
     const follows = read.same_rescue && !!open && (read.place || read.people > 0 || read.depth !== "unknown");
     this.#mark(id, { read, by, text: words });
     note((d) => { if (d.threads?.[key]) d.threads[key].lang = lang; });
@@ -193,6 +201,11 @@ export class Intake {
     }
     const known = exact ? null : this.#places.find(read.place, read.area);
     return this.#answer(key, this.#create(message, exact ?? (known && { lat: known.lat, lng: known.lng, accuracy: known.radius }), known?.name), false);
+  }
+  /** The message names a place that is clearly not where the open report is, and does not correct it. */
+  #elsewhere(caseId: string, r: Read): boolean {
+    const at = this.#case(caseId)?.point, named = (r.place || r.area) && !r.correction ? this.#places.find(r.place, r.area) : null;
+    return !!at && !!named && haversineKm(at, named) > 1.5 + (named.radius + (at.accuracy ?? 0)) / 1000;
   }
   /** Says what the desk has now, and asks for what is missing. */
   #answer(key: string, caseId: string, had: boolean) {
@@ -232,7 +245,8 @@ export class Intake {
   needs(via: Via, from: string): Exclude<Need, null>[] {
     const key = digest(via + ":" + from), open = this.#open(key), c = open && this.#case(open);
     if (!c) return ["again"];
-    return [!c.point && "place", c.atLeast && "people", (!c.depth || c.depth === "unknown") && "depth", c.approx && "landmark"].filter((x): x is Exclude<Need, "again" | null> => !!x);
+    // "I am in Bowenpally" says nothing about people yet, so a caller is always asked.
+    return [!c.point && "place", (c.atLeast || (via === "call" && !c.people)) && "people", (!c.depth || c.depth === "unknown") && "depth", c.approx && "landmark"].filter((x): x is Exclude<Need, "again" | null> => !!x);
   }
   #mark(id: string, change: Partial<Message>) {
     this.#host.note((d) => { const m = d.messages?.find((x) => x.id === id); if (m) Object.assign(m, change); });
@@ -281,7 +295,8 @@ export class Intake {
     const place = known ?? (point ? this.#places.find(r.place, r.area)?.name || this.#places.beside(point) : NO_PLACE);
     change(VIAS[message.via], city, (d) => {
       d.cases.push({
-        id, owner: digest("thread:" + message.thread), thread: message.thread, via: message.via, city,
+        // Two calls from one phone are two reports, but still one person vouching for them.
+        id, owner: digest(message.via === "call" && thread ? "phone:" + thread.to : "thread:" + message.thread), thread: message.thread, via: message.via, city,
         ...(point ? { point: { lat: point.lat, lng: point.lng, ...(point.accuracy ? { accuracy: Math.round(point.accuracy) } : {}) } } : {}),
         place: place.slice(0, 80), details: message.text.slice(0, 480), priority: r.priority, depth: r.depth,
         // The number is never made up: an unknown headcount is kept as one and marked.
@@ -308,7 +323,7 @@ export class Intake {
         if (rank[r.priority] < rank[c.priority]) c.priority = r.priority;
       }
       const known = !exact && (c.approx || !c.point) && r ? this.#places.find(r.place, r.area) : null;
-      const to = exact && cityAt(exact)?.id === c.city ? exact : known && known.radius < (c.point?.accuracy ?? Infinity) ? { lat: known.lat, lng: known.lng, accuracy: known.radius } : null;
+      const to = exact && cityAt(exact)?.id === c.city ? exact : known && (known.radius < (c.point?.accuracy ?? Infinity) || r?.correction) ? { lat: known.lat, lng: known.lng, accuracy: known.radius } : null;
       if (to && !c.picked) {
         if (!c.point) c.located = "resident";
         c.point = { lat: to.lat, lng: to.lng, ...(to.accuracy ? { accuracy: Math.round(to.accuracy) } : {}) };

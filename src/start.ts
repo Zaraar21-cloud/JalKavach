@@ -1,4 +1,4 @@
-import { createLiveGateway } from "./ai/gateway.ts";
+import { createLiveGateway, hedged } from "./ai/gateway.ts";
 import { Channels } from "./channels.ts";
 import { speaker } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
@@ -22,7 +22,7 @@ if (!localSetup && !process.env.JALKAVACH_ADMIN_KEY)
 const ai = process.env.GEMINI_API_KEY ? createLiveGateway() : null;
 // Incoming messages have their own call budget, so a busy desk never delays reading one.
 const voice = process.env.GEMINI_API_KEY ? { key: process.env.GEMINI_API_KEY.trim() } : null;
-const reader = ai && createLiveGateway(Number(process.env.MESSAGE_CALLS_PER_MIN) || 20);
+const reader = ai && hedged(createLiveGateway(Number(process.env.MESSAGE_CALLS_PER_MIN) || 24), 4000);
 // Only expose the disposable rehearsal on a private physical LAN. The laptop
 // retains the loopback desk even if a network adapter goes offline.
 const lan = demo && Object.entries(networkInterfaces())

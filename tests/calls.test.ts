@@ -8,7 +8,7 @@ import type { Intake, Need, Read } from "../src/intake.ts";
 import { operations } from "../src/operations.ts";
 import { listen } from "./helpers/app.ts";
 
-const blank: Read = { about: "rescue", transcript: "", language: "English", reply_in: "en", english: "Help", people: -1, depth: "unknown", priority: "urgent", place: "", area: "", same_rescue: true };
+const blank: Read = { about: "rescue", transcript: "", language: "English", reply_in: "en", english: "Help", people: -1, depth: "unknown", priority: "urgent", place: "", area: "", same_rescue: true, correction: false };
 const sid = () => "CA" + randomBytes(16).toString("hex"), me = "+919800000009";
 function desk(t: TestContext, ...answers: Partial<Read>[]) {
   const ai = { generateJson: async (req: any) => req.schema.parse({ ...blank, ...answers.shift() }), embed: async () => [], stats: () => ({ live_calls: 0, failures: 0, last_model: null, degraded: false }) } as AiGateway;
@@ -25,7 +25,7 @@ test("a call asks only for what is missing, and the report is on the desk before
   assert.match(first, /Tell me where you are/);
   assert.match(first, /speechTimeout="auto"/, "a fixed pause made Twilio return silence on a real call");
   assert.match(await say({ SpeechResult: "we are four people on the roof" }), /Where are you\?/);
-  assert.equal(intake.needs("call", me)[0], "place");
+  assert.equal(intake.needs("call", CallSid)[0], "place");
   assert.match(await say({ SpeechResult: "charter ghat" }), /How deep is the water/);
   const admin = await login(app);
   let [c] = (await admin("desk")).cases;
@@ -149,6 +149,20 @@ test("texting CALL rings the sender back, and an unverified phone is told to wri
   await text("+919800000001", "Call me when you are free");
   assert.deepEqual([rang.length, texts.length, got.length], [4, 1, 0], "a friend who writes about a call is left alone");
   assert.ok(!said.join().match(/98000000/), "numbers are never logged");
+});
+
+test("two people who share a phone make two reports, and the second changes nothing in the first", async (t) => {
+  const { app, intake } = desk(t, { place: "Charminar", people: 3, depth: "chest", priority: "critical" }, { place: "Golnaka" }, { place: "Golnaka", people: 5 });
+  const calls = new Calls(intake, true), one = { CallSid: sid(), From: me }, two = { CallSid: sid(), From: me };
+  for (const [call, ...words] of [[one, "at charminar, three of us, chest deep"], [two, "I am in golnaka", "five"]] as const) {
+    await calls.step(call, "n");
+    await calls.step({ ...call, Digits: "1" }, "n");
+    let out = "";
+    for (const SpeechResult of words) out = await calls.step({ ...call, SpeechResult }, "n");
+    if (call === two) assert.match(out, /How deep is the water/, "the second caller is asked everything again");
+  }
+  const cases = (await (await login(app))("desk")).cases.map((c: any) => [c.place, c.people, c.depth]).sort();
+  assert.deepEqual(cases, [["Charminar", 3, "chest"], ["Golnaka", 5, "unknown"]]);
 });
 
 test("a call with nothing heard still shows on the desk, and the keypad can answer", async (t) => {
