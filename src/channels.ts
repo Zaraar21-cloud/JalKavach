@@ -7,6 +7,7 @@ import express from "express";
 import { z } from "zod";
 import { Calls, callRoutes } from "./calls.ts";
 import type { Incoming, Intake, Via } from "./intake.ts";
+import { say } from "./replies.ts";
 import type { Speak } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
 
@@ -57,11 +58,13 @@ export class Channels {
   #smsHook = "";
   #link = ""; // the public address of the hooks server while it is open
   #calls: Calls;
-  #rang = 0;
+  #demo: boolean;
+  #rang = new Map<string, number>();
 
   constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean } = { demo: true }) {
     this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [], missed: (via, id, from) => intake.missed?.(via, id, from) }, about.demo);
     this.#speak = speak;
+    this.#demo = about.demo;
     this.#env = env;
     // Twilio keeps the address for incoming calls, so this part must survive a restart. It comes from a key only we hold.
     const key = env.TWILIO_AUTH_TOKEN || env.SMS_GATE_PASSWORD || env.WHATSAPP_APP_SECRET;
@@ -248,12 +251,15 @@ export class Channels {
     return this.#json("Twilio", "https://api.twilio.com/2010-04-01/Accounts/" + encodeURIComponent(sid) + path, { method: form ? "POST" : "GET", body: form && new URLSearchParams(form),
       headers: { Authorization: "Basic " + Buffer.from(sid + ":" + TWILIO_AUTH_TOKEN!.trim()).toString("base64") } });
   }
-  async ring(): Promise<void> {
-    const to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "");
+  /** Rings the desk's own phone, or somebody who just asked for a call by text. */
+  async ring(to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "")): Promise<void> {
     if (!to || !/^\+\d{10,15}$/.test(to)) throw Error("Add TWILIO_CALL_TO with your phone number, starting with +91.");
     if (this.#links.call.state !== "on") throw Error(this.#links.call.note || "Calls are not ready.");
-    if (Date.now() - this.#rang < 20_000) throw Error("A call was just started. Wait a moment.");
-    this.#rang = Date.now();
+    const now = Date.now();
+    for (const [k, at] of this.#rang) if (now - at > 3_600_000) this.#rang.delete(k);
+    if (now - (this.#rang.get(to) ?? 0) < 20_000) throw Error("A call was just started. Wait a moment.");
+    if (this.#rang.size >= 15) throw Error("Too many calls this hour.");
+    this.#rang.set(to, now);
     // A trial account refuses every other setting, even the default request method.
     await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
   }
@@ -280,6 +286,17 @@ export class Channels {
       const drop = (why: string) => console.log("SMS dropped: " + why), own = e.SMS_NUMBER?.replace(/\D/g, "").slice(-10);
       if (!m.success) return drop("not a text message");
       if (!/^\+?\d{10,15}$/.test(from)) return drop("sent by a company or short number");
+      // The single word CALL: we ring back, so nobody pays for a call to a foreign number.
+      const call = m.data.payload.message.trim().match(/^[^\p{L}\p{M}]*(call|कॉल|కాల్)[^\p{L}\p{M}]*$/iu);
+      if (call && this.#links.call.state !== "off") {
+        const digits = from.replace(/\D/g, ""), to = "+" + (digits.length === 10 ? "91" + digits : digits.length === 11 && digits[0] === "0" ? "91" + digits.slice(1) : digits);
+        console.log("SMS asked for a call");
+        return void this.ring(to).catch(async (error: Error) => {
+          console.warn("The call back did not start: " + error.message.replace(/\+?\d{8,}/g, "…"));
+          if (/just started/.test(error.message) || (own && from.endsWith(own))) return;
+          await this.#sms("messages", { textMessage: { text: say("nocall", call[1] === "कॉल" ? "hi" : call[1] === "కాల్" ? "te" : "en", { demo: this.#demo })! }, phoneNumbers: [from], priority: 100 }).catch(() => {});
+        });
+      }
       if (own && from.endsWith(own)) return drop("sent by this phone itself"); // or our own reply would come back as a new message
       if (/\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return drop("a login code");
       const body = m.data.payload.message.trim(), known = this.#intake.talking?.("sms", from), said = known ? { text: body, sure: true } : meant(body, word);

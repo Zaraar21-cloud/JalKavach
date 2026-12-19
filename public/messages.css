@@ -39,3 +39,5 @@
 }
 .via-call { color: #0a7a63; }
 .linklist .soft { margin-left: auto; min-height: 40px; padding: 0 14px; }
+#pair-devices .callback { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 13px 16px; border-radius: 14px; background: #e2f5ef; color: #00573f; line-height: 1.4; }
+.callback .i { flex: none; }

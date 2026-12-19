@@ -105,6 +105,33 @@ test("the desk can ring only the number in .env, and the call address needs its 
   assert.ok((await good.text()).includes("https://hooks.example" + path));
 });
 
+test("texting CALL rings the sender back, and an unverified phone is told to write instead", async (t) => {
+  const rang: string[] = [], texts: any[] = [], got: unknown[] = [];
+  const get = (async (url: string, init: any) => {
+    if (url.endsWith("/Calls.json")) { const to = init.body.get("To"); rang.push(to); return to.endsWith("5") ? Response.json({ message: "The number " + to + " is unverified" }, { status: 400 }) : Response.json({ sid: "CA1" }); }
+    if (url.endsWith("/messages")) texts.push(JSON.parse(init.body));
+    return Response.json(url.endsWith("/webhooks") && init.method === "GET" ? [] : { id: "x", state: "Sent" });
+  }) as unknown as typeof fetch, log = console.log, warn = console.warn, said: string[] = [];
+  console.log = console.warn = (...a) => void said.push(a.join(" "));
+  t.after(() => { console.log = log; console.warn = warn; });
+  const channels = new Channels({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "hidden", TWILIO_NUMBER: "+15005550006", SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", SMS_NUMBER: me, PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" }, { receive: async (m) => void got.push(m), connect: () => {}, needs: () => [], talking: () => false }, get);
+  channels.start();
+  t.after(() => channels.stop());
+  while (!channels.list().filter((l) => ["call", "sms"].includes(l.via)).every((l) => l.state === "on")) await new Promise((r) => setTimeout(r, 5));
+  const url = await listen(channels.hooks()), path = new URL(channels.list().find((l) => l.via === "call")!.hook!).pathname.replace("/call/", "/sms/");
+  const text = async (sender: string, message: string) => { await fetch(url + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ event: "sms:received", payload: { messageId: sender + message, sender, message } }) }); await new Promise((r) => setTimeout(r, 25)); };
+  await text("+919800000001", "Call");
+  await text("09800000002", "కాల్");
+  await text(me, "CALL!");
+  await text("+919800000001", "call");
+  assert.deepEqual(rang, ["+919800000001", "+919800000002", me], "once each, also for the desk's own phone");
+  await text("+919800000005", "CALL");
+  assert.match(texts[0].textMessage.text, /could not call you/);
+  await text("+919800000001", "Call me when you are free");
+  assert.deepEqual([rang.length, texts.length, got.length], [4, 1, 0], "a friend who writes about a call is left alone");
+  assert.ok(!said.join().match(/98000000/), "numbers are never logged");
+});
+
 test("a call with nothing heard still shows on the desk, and the keypad can answer", async (t) => {
   const { app, intake } = desk(t, { place: "Golnaka" }, { people: 12, about: "question" }, { depth: "waist", about: "question" });
   const calls = new Calls(intake, true), first = { CallSid: sid(), From: "+919800000001" }, second = { CallSid: sid(), From: me };

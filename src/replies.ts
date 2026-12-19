@@ -1,7 +1,7 @@
 // Every automatic reply, word for word. Gemini never writes to the public: a reply must not
 // promise a rescue that nobody has sent. A native speaker should check the Hindi and Telugu.
 export type Lang = "en" | "hi" | "te";
-export type Line = "hello" | "where" | "closer" | "got" | "many" | "pin" | "exact" | "added" | "person" | "unread" | "outside" | "sent" | "arrived" | "aboard" | "landed" | "closed";
+export type Line = "hello" | "where" | "closer" | "got" | "many" | "pin" | "exact" | "added" | "person" | "unread" | "outside" | "sent" | "arrived" | "aboard" | "landed" | "closed" | "nocall";
 
 const lines: Record<Line, Record<Lang, string>> = {
   hello: {
@@ -43,6 +43,7 @@ const lines: Record<Line, Record<Lang, string>> = {
   arrived: { en: "{crew} has arrived.", hi: "{crew} पहुँच गई है।", te: "{crew} చేరుకుంది." },
   aboard: { en: "You are on board. Going to {place}.", hi: "आप सवार हैं। {place} जा रहे हैं।", te: "మీరు ఎక్కారు. {place} కు వెళ్తున్నారు." },
   landed: { en: "Everyone on your report has been dropped at safety.", hi: "आपकी रिपोर्ट के सभी लोग सुरक्षित जगह पहुँच गए हैं।", te: "మీ రిపోర్ట్‌లోని అందరూ సురక్షిత ప్రదేశానికి చేరుకున్నారు." },
+  nocall: { en: "We could not call you. Text us where you are, how many people need help and how deep the water is.", hi: "हम आपको कॉल नहीं कर पाए। लिखकर बताइए आप कहाँ हैं, कितने लोगों को मदद चाहिए और पानी कितना गहरा है।", te: "మీకు కాల్ చేయలేకపోయాము. మీరు ఎక్కడ ఉన్నారు, ఎంత మందికి సహాయం కావాలి, నీరు ఎంత లోతుగా ఉంది మెసేజ్ చేయండి." },
   closed: { en: "The desk closed your report. If you still need help, write to us again.", hi: "कंट्रोल रूम ने आपकी रिपोर्ट बंद कर दी है। अगर अब भी मदद चाहिए तो फिर लिखें।", te: "కంట్రోల్ రూమ్ మీ రిపోర్ట్‌ను ముగించింది. ఇంకా సహాయం కావాలంటే మళ్లీ రాయండి." },
 };
 const real = { en: "If life is in danger, call 112.", hi: "जान को खतरा हो तो 112 पर कॉल करें।", te: "ప్రాణాపాయం ఉంటే 112 కు కాల్ చేయండి." };

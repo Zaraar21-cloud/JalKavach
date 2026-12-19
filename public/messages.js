@@ -47,7 +47,7 @@ export async function connectDialog(api, notify) {
   let links;
   try { links = await api.request("channels"); } catch (e) { return notify(e.message); }
   if (!api.token || document.getElementById("pair-devices")) return;
-  const codes = links.filter((l) => l.qr), rest = links.filter((l) => !l.qr), line = links.find((l) => l.hook);
+  const codes = links.filter((l) => l.qr), rest = links.filter((l) => !l.qr), line = links.find((l) => l.hook), text = links.find((l) => l.via === "sms" && l.state === "on" && l.url);
   const copy = async () => {
     try { await navigator.clipboard.writeText(line.hook); notify("Copied. Paste it in Twilio under Inbound."); } catch { notify("Copying is blocked in this browser."); }
   };
@@ -57,6 +57,7 @@ export async function connectDialog(api, notify) {
     codes.length > 0 && div("pair-grid" + (codes.length === 1 ? " single" : ""), codes.map((l) => h("section", {}, h("h3", {}, VIA[l.via][0]),
       h("img", { src: l.qr, alt: "QR code for " + VIA[l.via][0], width: 198, height: 198 }),
       h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:|tel:)|\?.*$/g, "")), h("small", {}, l.via === "sms" && l.url.includes("body=") ? "Start with " + decodeURIComponent(l.url.split("body=")[1]).trim() : l.via === "call" ? "Verified phones only" : LINK[l.state])))),
+    line && text && h("p", { class: "callback" }, icon("call", 20), h("span", {}, "Or text ", h("strong", {}, "CALL"), " to ", h("strong", {}, text.url.replace(/^sms:|\?.*$/g, "")), " and we ring you back. Free for the caller.")),
     line && div("pair", button("Call my phone", "call", () => ring(api, notify), "soft"), button("Copy call address", "copy", copy, "soft")),
     h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
   document.body.append(box);
