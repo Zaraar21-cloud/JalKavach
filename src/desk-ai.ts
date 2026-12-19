@@ -5,7 +5,8 @@ import { ItemCache } from "./ai/cache.ts";
 import type { AiGateway } from "./ai/gateway.ts";
 import { haversineKm } from "./geo.ts";
 import type { Via } from "./intake.ts";
-import { deriveIncident } from "./pipeline/evidence.ts";
+import { CONFIG } from "./config.ts";
+import { bandOf, deriveIncident, scoreReport, urgencyOf } from "./pipeline/evidence.ts";
 import { explainPlan } from "./pipeline/explain.ts";
 import { linkReports } from "./pipeline/link.ts";
 import { active, buildPlan, ruleQuestion, verifyCandidates } from "./pipeline/plan.ts";
@@ -14,9 +15,11 @@ import type { AiSource, EvidenceFactor, Incident, IncidentRef, NeedType, ParsedR
 
 type Spot = { lat: number; lng: number };
 export type DeskCase = {
-  id: string; owner: string; place: string; details: string; point: Spot & { accuracy?: number }; people: number; picked: number;
+  id: string; owner: string; place: string; details: string; point?: Spot & { accuracy?: number }; people: number; picked: number;
   depth?: string; created: number; closed?: string; same?: string; via?: Via | "voice"; approx?: boolean; atLeast?: boolean;
 };
+type Placed = DeskCase & { point: Spot };
+const placed = (c: DeskCase): c is Placed => !!c.point;
 export type DeskUnit = { id: string; name: string; kind: "boat" | "team"; capacity: number; point: Spot; paused: boolean; stops: { caseId: string; seats: number }[]; aboard: { caseId: string; seats: number }[] };
 export type DeskRelief = { id: string; name: string; point: Spot; capacity?: number; sheltered?: number };
 export type DeskInput = { cases: DeskCase[]; units: DeskUnit[]; relief: DeskRelief[]; localities: { id: string; name: string; lat: number; lng: number; aliases: string[] }[]; now: number };
@@ -24,6 +27,7 @@ export type DeskInput = { cases: DeskCase[]; units: DeskUnit[]; relief: DeskReli
 export type Reading = {
   source: AiSource; language: string; summary: string; band: Incident["band"] | null; urgency: number; proof: number; tier: Incident["evidence_tier"] | null;
   factors: EvidenceFactor[]; need: NeedType; vulnerable: boolean; forwarded: boolean; reports: number; sources: number; same: string | null; maybe: string[]; flags: string[];
+  ask?: string; // what to ask someone who did not say where they are
 };
 export type Suggestion = { id: string; caseId: string; unitId: string; seats: number; km: number; reliefId: string | null; reason: string; source: AiSource; band: Incident["band"] };
 export type Check = { id: string; caseId: string; question: string; english: string; source: AiSource; about: Question["about"] };
@@ -56,17 +60,21 @@ function byRule(c: DeskCase, r: RawReport, place: string): ParsedReport {
 /** One full pass over the open cases. `ai` may be the cache-only gateway, which keeps every rule working. */
 export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache | null): Promise<Omit<Brief, "at" | "gemini">> {
   const { localities, units, relief } = input;
-  const byCase = new Map(input.cases.map((c) => [c.id, c]));
+  const byCase = new Map(input.cases.filter(placed).map((c) => [c.id, c]));
+  const closed = new Set(input.cases.filter((c) => c.closed).map((c) => c.id));
   // A case joined to another still counts as evidence while that rescue is open.
-  const cases = input.cases.filter((c) => !c.closed || (c.same && !byCase.get(c.same)?.closed)).sort((a, b) => a.created - b.created);
-  const first = cases[0]?.created ?? input.now, minute = (t: number) => Math.max(0, Math.floor((t - first) / 60000));
+  const cases = [...byCase.values()].filter((c) => !c.closed || (c.same && !closed.has(c.same))).sort((a, b) => a.created - b.created);
+  // Reports without a location are read and scored. They are never matched, planned or placed by guesswork.
+  const lost = input.cases.filter((c) => !c.closed && !placed(c));
+  const first = Math.min(input.now, ...[...cases, ...lost].map((c) => c.created)), minute = (t: number) => Math.max(0, Math.floor((t - first) / 60000));
   const now = minute(input.now);
   const near = (p: Spot) => localities.reduce((a, b) => (haversineKm(p, b) < haversineKm(p, a) ? b : a), localities[0]);
   const gazetteer: Place[] = localities.map((l) => ({ ...l, zone: l.name, kind: "locality" }));
   // Every report has its own pin, so each case is its own place and distances stay exact.
   const places = new Map<string, Place>(cases.map((c) => ["at:" + c.id, { id: "at:" + c.id, name: c.place, zone: near(c.point)?.name ?? "City", lat: c.point.lat, lng: c.point.lng, aliases: [], kind: "locality" }]));
-  const raws = cases.map((c): RawReport => ({ id: c.id, channel: c.via ? CHANNEL[c.via] : "app", sender_id: c.owner, text: c.details || c.place, sent_at: minute(c.created), received_at: minute(c.created) }));
-  const read = await understandBatch(raws, { gazetteer, senderLastPlace: new Map() }, ai, cache);
+  const rawOf = (c: DeskCase): RawReport => ({ id: c.id, channel: c.via ? CHANNEL[c.via] : "app", sender_id: c.owner, text: c.details || c.place, sent_at: minute(c.created), received_at: minute(c.created) });
+  const raws = cases.map(rawOf), lostRaws = lost.map(rawOf);
+  const read = await understandBatch([...raws, ...lostRaws], { gazetteer, senderLastPlace: new Map() }, ai, cache);
 
   const flags = new Map<string, string[]>();
   const pairs = cases.map((c, i): ReportPair => {
@@ -127,7 +135,7 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
   }
 
   const need = (c: DeskCase) => (c.closed ? 0 : c.people - c.picked - units.reduce((n, u) => n + sum(u.stops.filter((s) => s.caseId === c.id)), 0));
-  const incidents = new Map<string, Incident>(), primary = new Map<string, DeskCase>(), readings: Record<string, Reading> = {};
+  const incidents = new Map<string, Incident>(), primary = new Map<string, Placed>(), readings: Record<string, Reading> = {};
   for (const ref of refs.values()) {
     const group = ref.report_ids.map((id) => byCase.get(id)!), mine = new Set(ref.report_ids);
     const sent = units.flatMap((u) => u.stops.filter((s) => mine.has(s.caseId)).map((s): Resource => ({ id: u.id, kind: u.kind, name: u.name, capacity: s.seats, ...u.point, zone: "", available_from: 0, status: "dispatched", incident_id: ref.id })));
@@ -148,6 +156,19 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     }
   }
   for (const p of pairs) readings[p.raw.id] ??= { source: p.parsed.ai_source, language: p.parsed.language, summary: p.parsed.english_summary, band: null, urgency: 0, proof: 0, tier: null, factors: [], need: p.parsed.need_type, vulnerable: false, forwarded: p.parsed.forwarded, reports: 1, sources: 1, same: null, maybe: [], flags: flags.get(p.raw.id)! };
+  lost.forEach((c, i) => {
+    const raw = lostRaws[i], g = read[cases.length + i], rule = byRule(c, raw, "");
+    const known = g.status === "parsed" ? g : rule;
+    const unread = c.people > 0 && ["info", "all_clear"].includes(known.need_type);
+    const parsed: ParsedReport = { ...rule, ...known, need_type: unread ? "rescue" : c.people ? known.need_type : "info", people_count: c.people || null, vulnerable: known.vulnerable || rule.vulnerable,
+      water_level: rule.water_level ?? known.water_level, place_id: null, location_source: "none", location_confidence: "unknown" };
+    const { score, factors } = scoreReport({ raw, parsed }, [{ raw, parsed }], [[c.id]]);
+    const urgency = c.people ? urgencyOf({ need_type: parsed.need_type, water_level: parsed.water_level, people_max: c.people, vulnerable: parsed.vulnerable, waited_min: now - raw.sent_at }) : 0;
+    const named = gazetteer.find((p) => p.id === g.place_id);
+    readings[c.id] = { source: parsed.ai_source, language: parsed.language, summary: parsed.english_summary, band: c.people ? bandOf(urgency) : null, urgency, proof: score,
+      tier: score >= CONFIG.TIER_STRONG ? "strong" : score >= CONFIG.TIER_MODERATE ? "moderate" : "weak", factors, need: parsed.need_type, vulnerable: parsed.vulnerable, forwarded: parsed.forwarded,
+      reports: 1, sources: 1, same: null, maybe: [], flags: named ? ["The message names " + named.name + ". Confirm it before setting the pin."] : [], ask: g.ask_back || CONFIG.ASK_BACK_FALLBACK };
+  });
   // Two pins within shouting distance that nothing has matched yet: worth a look, never joined alone.
   const leads = [...primary.values()].filter((c) => c.people > 0);
   for (const a of leads) for (const b of leads) if (a.created > b.created && !a.approx && !b.approx && haversineKm(a.point, b.point) < 0.09 && !readings[a.id].forwarded && !readings[b.id].forwarded) readings[a.id].maybe.push(b.id);

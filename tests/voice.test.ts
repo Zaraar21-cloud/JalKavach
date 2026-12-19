@@ -43,7 +43,7 @@ test("a voice pass works once, hides the key and locks the rules", async (t) => 
   assert.ok(Date.parse(expireTime) - Date.now() < 6 * 60_000);
   assert.equal(setup.generationConfig.speechConfig.languageCode, "te-IN");
   assert.match(setup.systemInstruction.parts[0].text, /Never say that help, a boat or a team is coming/);
-  assert.ok(setup.systemInstruction.parts[0].text.includes(pass.near) && setup.systemInstruction.parts[0].text.includes("demonstration"));
+  assert.ok(setup.systemInstruction.parts[0].text.includes(pass.near) && setup.systemInstruction.parts[0].text.includes("simulation"));
   for (let i = 0; i < 5; i++) await phone("voice", { language: "en" });
   await phone("voice", { language: "en" }, 429);
   await client()("voice", { language: "en" });
@@ -79,7 +79,7 @@ test("a spoken report is saved like any other and marked when the place is only 
 test("the voice is told what it may not promise, and where the phone is only when it is known", () => {
   const without = instructions("en", null, false, []), near = instructions("hi", "Near Malakpet", true, ["Golnaka"]);
   assert.match(without, /has not shared a position/);
-  assert.ok(!without.includes("demonstration"));
+  assert.ok(!without.includes("simulation"));
   assert.match(near, /Start in Hindi/);
   assert.match(near, /Do not ask where they are/);
   assert.match(near, /Golnaka/);

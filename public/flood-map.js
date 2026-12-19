@@ -165,7 +165,7 @@ export function floodControls(api, map, notify, past) {
             : "No open reports in 6h"
           : null;
     area.replaceChildren();
-    if (snapshot?.demo) area.append(h("span", { class: "demo-flag" }, icon("info", 15), "Includes demo reports"));
+    if (snapshot?.demo) area.append(h("span", { class: "demo-flag" }, icon("info", 15), "Simulated reports"));
     if (!visible) return;
     const key = h("button", {
       type: "button",

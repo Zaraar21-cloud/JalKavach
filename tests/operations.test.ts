@@ -193,3 +193,36 @@ test("local first setup and submitted reports persist across a SQLite reopen", a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a report without a location is kept, never placed by guesswork, and pinned only by its sender or the desk", async (t) => {
+  const { admin, url, visitor } = await desk(t);
+  const { point: _none, ...lost } = report;
+  const { id } = await visitor("reports", { ...lost, city: "hyderabad" }, 201);
+  await visitor("reports", lost, 409);
+  await client(url)("reports", { ...lost, city: "atlantis", people: 2 }, 201); // one desk, so it goes there
+  assert.equal((await visitor("mine"))[0].point, undefined);
+  assert.equal((await visitor("nearby", point)).count, 0);
+  assert.equal((await visitor("flood-map")).cells.length, 0);
+  await client(url)("cases/" + id + "/locate", point, 404);
+  await visitor("cases/" + id + "/locate", { lat: 12.97, lng: 77.59 }, 422);
+  await visitor("cases/" + id + "/locate", point);
+  await admin("cases/" + id + "/locate", point, 409);
+  const c = (await admin("desk")).cases.find((c: any) => c.id === id);
+  assert.deepEqual([c.point.lat, c.located], [point.lat, "resident"]);
+});
+
+test("only the administrator approves, and closing a false report never approves it", async (t) => {
+  const { admin, url, visitor } = await desk(t);
+  const { id } = await visitor("reports", report, 201);
+  const other = (await client(url)("reports", { ...report, place: "School" }, 201)).id;
+  const read = async (key: string) => (await admin("desk")).cases.find((c: any) => c.id === key);
+  const { updated } = await read(id);
+  await visitor("cases/" + id + "/approve", { approved: true, updated }, 401);
+  await admin("cases/" + id + "/approve", { approved: true, updated });
+  await admin("cases/" + id + "/approve", { approved: true, updated }, 409);
+  assert.equal((await read(id)).approved, true);
+  await admin("cases/" + id + "/approve", { approved: false, updated: (await read(id)).updated });
+  assert.equal((await read(id)).approved, false);
+  await admin("cases/" + other + "/review", { priority: "standard", updated: (await read(other)).updated, close: "False report" });
+  assert.deepEqual([(await read(other)).reviewed, (await read(other)).approved], [true, undefined]);
+});

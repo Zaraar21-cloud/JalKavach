@@ -25,7 +25,7 @@ const lines: Record<Line, Record<Lang, string>> = {
 };
 const last = {
   real: { en: "If life is in danger, call 1 1 2 now.", hi: "जान को खतरा हो तो अभी 1 1 2 पर कॉल कीजिए।", te: "ప్రాణాపాయం ఉంటే వెంటనే 1 1 2 కు కాల్ చేయండి." },
-  demo: { en: "This is a demo. No real boat will come. In a real emergency, call 1 1 2.", hi: "यह एक डेमो है। कोई असली नाव नहीं आएगी। असली आपातकाल में 1 1 2 पर कॉल कीजिए।", te: "ఇది డెమో మాత్రమే. నిజమైన పడవ రాదు. నిజమైన అత్యవసరంలో 1 1 2 కు కాల్ చేయండి." },
+  demo: { en: "This is a simulation. No real boat will come. In a real emergency, call 1 1 2.", hi: "यह केवल अभ्यास है। कोई असली नाव नहीं आएगी। असली आपातकाल में 1 1 2 पर कॉल कीजिए।", te: "ఇది ప్రాక్టీస్ మాత్రమే. నిజమైన పడవ రాదు. నిజమైన అత్యవసరంలో 1 1 2 కు కాల్ చేయండి." },
 };
 const xml = (s: string) => s.replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const speak = (lang: Lang, ...text: string[]) => '<Say language="' + VOICE[lang][0] + '" voice="' + VOICE[lang][1] + '">' + xml(text.join(" ")) + "</Say>";

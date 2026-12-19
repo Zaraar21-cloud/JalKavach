@@ -45,10 +45,10 @@
   ],
   "demo": {
     "places": [
-      { "name": "Flood control room", "kind": "office", "lat": 17.3856, "lng": 78.4881, "note": "Demo location" },
-      { "name": "Tolichowki relief point", "kind": "relief", "lat": 17.4021, "lng": 78.4163, "capacity": 180, "note": "Chosen for the demo. Not an official shelter" },
-      { "name": "Falaknuma relief point", "kind": "relief", "lat": 17.3351, "lng": 78.4739, "capacity": 220, "note": "Chosen for the demo. Not an official shelter" },
-      { "name": "Chandrayangutta relief point", "kind": "relief", "lat": 17.3214, "lng": 78.4838, "capacity": 200, "note": "Chosen for the demo. Not an official shelter" }
+      { "name": "Flood control room", "kind": "office", "lat": 17.3856, "lng": 78.4881, "note": "Simulated location" },
+      { "name": "Tolichowki relief point", "kind": "relief", "lat": 17.4021, "lng": 78.4163, "capacity": 180, "note": "Simulated. Not an official shelter" },
+      { "name": "Falaknuma relief point", "kind": "relief", "lat": 17.3351, "lng": 78.4739, "capacity": 220, "note": "Simulated. Not an official shelter" },
+      { "name": "Chandrayangutta relief point", "kind": "relief", "lat": 17.3214, "lng": 78.4838, "capacity": 200, "note": "Simulated. Not an official shelter" }
     ],
     "fleet": [
       { "name": "Boat 1", "kind": "boat", "capacity": 8, "lat": 17.3838, "lng": 78.4903 },
@@ -68,6 +68,7 @@
       { "event": "2020-nadeem", "from": "a4", "place": "Nadeem Colony lane 3", "lat": 17.3975, "lng": 78.4101, "people": 8, "depth": "chest", "priority": "urgent", "text": "नदीम कॉलोनी में पानी सीने तक आ गया है। हम आठ लोग पहली मंज़िल पर फँसे हैं।" },
       { "event": "2025-durga", "from": "a5", "place": "Ambedkar Nagar near the bridge", "lat": 17.3806, "lng": 78.5169, "people": 5, "depth": "waist", "priority": "urgent", "text": "మూసారాంబాగ్ బ్రిడ్జి దగ్గర ఇంట్లోకి నీళ్లు వచ్చేశాయి. మేము ఐదుగురం మిద్దె మీద ఉన్నాం." },
 
+      { "event": "2025-shankar", "from": "n1", "place": "Location not given", "people": 8, "depth": "unknown", "priority": "urgent", "text": "Help. My grandmother cannot walk and water is at our door. 8 of us are stuck." },
       { "event": "2025-moosa", "from": "b1", "place": "Moosa Nagar school lane", "lat": 17.3798, "lng": 78.4949, "people": 6, "depth": "waist", "priority": "urgent", "text": "I can see a family of 6 on a roof behind the Moosa Nagar school, two small children with them. Water is waist high." },
       { "event": "2020-jubail", "from": "b2", "place": "Al Jubail Colony, road 2", "lat": 17.327, "lng": 78.4718, "people": 7, "depth": "chest", "priority": "critical", "text": "Al Jubail Colony mein pani bahut upar hai, 7 log phase hain, ek aurat pregnant hai. Jaldi aaiye." },
       { "event": "2025-moosa", "from": "r1", "place": "Chaderghat", "lat": 17.3815, "lng": 78.4921, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
@@ -75,6 +76,7 @@
       { "event": "2020-gulshan", "from": "b4", "place": "Gulshan Iqbal Colony", "lat": 17.3379, "lng": 78.4889, "people": 0, "depth": "waist", "priority": "standard", "text": "Cars are floating in our street. Nobody is stuck here but do not let vehicles in." },
       { "event": "2025-moosa", "from": "r2", "place": "Chaderghat", "lat": 17.3817, "lng": 78.4924, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
       { "event": "2025-krishna", "from": "b5", "place": "Krishna Nagar, Golnaka", "lat": 17.3867, "lng": 78.5067, "people": 4, "depth": "knee", "priority": "standard", "text": "Krishna Nagar lo neellu intloki vachayi. Maa amma ki dialysis undi, 4 mandi unnamu. Tvaraga randi." },
+      { "event": "2020-gulshan", "from": "n2", "place": "Location not given", "people": 4, "depth": "unknown", "priority": "critical", "text": "Paani bahut tez badh raha hai. Hum 4 log chhat par hain, jaldi boat bhejo." },
       { "event": "2020-baba-nagar", "from": "b6", "place": "Omer Colony mosque", "lat": 17.3281, "lng": 78.4896, "people": 16, "depth": "waist", "priority": "urgent", "text": "16 people are sheltering on the mosque steps in Omer Colony. Water came from Gurram Cheruvu side. Some have no food since night." },
       { "event": "2025-moosa", "from": "r3", "place": "Chaderghat bridge", "lat": 17.3813, "lng": 78.4926, "people": 300, "depth": "chest", "priority": "critical", "text": "FORWARDED AS RECEIVED: Himayat Sagar dam has broken!! Hundreds washed away at Chaderghat. Share with everyone fast!!!" },
       { "event": "2020-nadeem", "from": "c1", "place": "Nadeem Colony lane 3", "lat": 17.3977, "lng": 78.4099, "people": 8, "depth": "chest", "priority": "critical", "text": "My in-laws are stuck on the first floor in Nadeem Colony lane 3, 8 people. No boat has come. Water is chest deep." },

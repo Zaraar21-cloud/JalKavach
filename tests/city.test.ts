@@ -335,7 +335,8 @@ test("a forwarded rumour never colours the public map unless an administrator re
 test("streets join up and movement never overshoots the goal", () => {
   const roads = new Roads();
   for (const r of home.demo.reports) {
-    const way = roads.path(home.demo.fleet[0], r);
+    if (r.lat === undefined || r.lng === undefined) continue;
+    const way = roads.path(home.demo.fleet[0], at(r.lat, r.lng));
     assert.ok(way.length > 4, r.place);
     for (let i = 2; i < way.length - 1; i++) assert.ok(metres(way[i - 1], way[i]) < 1500);
   }
@@ -343,4 +344,26 @@ test("streets join up and movement never overshoots the goal", () => {
   const line = [at(17.38, 78.5), at(17.381, 78.5)];
   assert.ok(Math.abs(metres(along(line, 50).point, line[0]) - 50) < 0.5);
   assert.deepEqual(along(line, 9999).rest, [line[1]]);
+});
+
+test("the next demo report can be sent at once, and one without a location stays off the map until the desk pins it", async (t) => {
+  const { url, admin, demo } = await open(t);
+  await admin("demo", { action: "next" }, 409);
+  await admin("demo", { action: "start" });
+  const cells = (await client(url)("flood-map")).cells.length;
+  await admin("demo", { action: "next" });
+  assert.equal(demo.next, home.demo.opening + 1);
+  const d = await settle(admin, (d) => d.cases.some((c: any) => !c.point && d.brief?.cases[c.id]));
+  const c = d.cases.find((c: any) => !c.point), r = d.brief.cases[c.id];
+  assert.deepEqual([c.people, c.place, c.approved], [8, "Location not given", undefined]);
+  assert.ok(r.ask && r.vulnerable && r.band);
+  assert.equal(r.factors.find((f: any) => f.key === "location").points, 0);
+  assert.ok(!d.brief.suggestions.some((s: any) => s.caseId === c.id));
+  assert.equal((await client(url)("flood-map")).cells.length, cells);
+  const boat = d.units.find((u: any) => !u.stops.length);
+  await admin("units/" + boat.id + "/action", { action: "assign", caseId: c.id, seats: 1, first: true }, 409);
+  await admin("cases/" + c.id + "/locate", at(17.3829, 78.4993));
+  const after = await settle(admin, (d) => d.brief?.cases[c.id]?.ask === undefined);
+  const pinned = after.cases.find((x: any) => x.id === c.id);
+  assert.deepEqual([pinned.point.lat, pinned.located, pinned.approved, pinned.place], [17.3829, "officer", undefined, "Near Shankar Nagar"]);
 });

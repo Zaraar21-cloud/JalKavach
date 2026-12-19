@@ -298,7 +298,7 @@ export class Intake {
         if (rank[r.priority] < rank[c.priority]) c.priority = r.priority;
       }
       const known = !exact && c.approx && r ? this.#places.find(r.place, r.area) : null;
-      const to = exact && cityAt(exact)?.id === c.city ? exact : known && known.radius < (c.point.accuracy ?? Infinity) ? { lat: known.lat, lng: known.lng, accuracy: known.radius } : null;
+      const to = exact && cityAt(exact)?.id === c.city ? exact : known && known.radius < (c.point?.accuracy ?? Infinity) ? { lat: known.lat, lng: known.lng, accuracy: known.radius } : null;
       if (to && !c.picked) {
         c.point = { lat: to.lat, lng: to.lng, ...(to.accuracy ? { accuracy: Math.round(to.accuracy) } : {}) };
         if (exact) delete c.approx;

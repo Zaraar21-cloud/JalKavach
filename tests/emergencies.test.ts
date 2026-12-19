@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-const { urgency, emergencies } = await import(new URL("../public/emergency-data.js", import.meta.url).href);
+const { urgency, emergencies, ringCounts } = await import(new URL("../public/emergency-data.js", import.meta.url).href);
 const report = { id: "aa67b2d8", created: 101, people: 4, picked: 0, assigned: 0, priority: "urgent", place: "North Jetty", details: "నీరు పెరిగింది" };
 const data = {
   cases: [
@@ -53,6 +53,18 @@ test("status totals stay stable when searching, with separate open, closed, phon
   const urgent = { ...reserved, id: "waiting", assigned: 0 };
   const queue = emergencies({ ...data, cases: [report, reserved, urgent] });
   assert.deepEqual(queue.rows.map((c: typeof report) => c.id), ["waiting", "severe", "aa67b2d8"]);
+});
+
+test("each pair of rings adds up to the total, whatever the list shows", () => {
+  const at = { lat: 17.38, lng: 78.5 };
+  const cases = [{ ...report, id: "a", approved: true, point: at }, { ...report, id: "b", point: at }, { ...report, id: "c" }, { ...report, id: "d", approved: true, closed: "Landed", point: at }];
+  const n = ringCounts(cases);
+  assert.deepEqual(n, { total: 4, verified: 2, unverified: 2, located: 3, unlocated: 1 });
+  assert.equal(n.verified + n.unverified, n.total);
+  assert.equal(n.located + n.unlocated, n.total);
+  const ids = (ring: string) => emergencies({ cases, units: [] }, "all", "", "", ring).rows.map((c: typeof report) => c.id);
+  assert.deepEqual([ids("verified"), ids("unlocated")], [["a", "d"], ["c"]]);
+  assert.deepEqual(ringCounts([]), { total: 0, verified: 0, unverified: 0, located: 0, unlocated: 0 });
 });
 
 test("bundled Hyderabad buildings contain closed footprints and only optional height data", () => {

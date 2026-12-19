@@ -47,9 +47,9 @@ const lines: Record<Line, Record<Lang, string>> = {
 };
 const real = { en: "If life is in danger, call 112.", hi: "जान को खतरा हो तो 112 पर कॉल करें।", te: "ప్రాణాపాయం ఉంటే 112 కు కాల్ చేయండి." };
 const demo = {
-  en: "This is a demo. No real boat will come. In a real emergency, call 112.",
-  hi: "यह एक डेमो है। कोई असली नाव नहीं आएगी। असली आपातकाल में 112 पर कॉल करें।",
-  te: "ఇది డెమో మాత్రమే. నిజమైన పడవ రాదు. నిజమైన అత్యవసరంలో 112 కు కాల్ చేయండి.",
+  en: "This is a simulation. No real boat will come. In a real emergency, call 112.",
+  hi: "यह केवल अभ्यास है। कोई असली नाव नहीं आएगी। असली आपातकाल में 112 पर कॉल करें।",
+  te: "ఇది ప్రాక్టీస్ మాత్రమే. నిజమైన పడవ రాదు. నిజమైన అత్యవసరంలో 112 కు కాల్ చేయండి.",
 };
 // A public reply must not show where somebody is, or that their home is being emptied.
 const open: Partial<Record<Line, Record<Lang, string>>> = {
