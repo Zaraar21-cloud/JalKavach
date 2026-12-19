@@ -132,6 +132,21 @@ function liveSdk(): GeminiSdk {
   };
 }
 
+/** Asks again on the side when an answer is slow, and takes whichever comes first. A weak connection often loses one request, not two. */
+export function hedged(ai: AiGateway, after: number, give = 14_000): AiGateway {
+  return {
+    ...ai,
+    generateJson: (req) => new Promise((done, fail) => {
+      let open = 1, over = false;
+      const end = (f: () => void) => { if (!over) { over = true; clearTimeout(second); clearTimeout(stop); f(); } };
+      const ask = () => void ai.generateJson(req).then((x) => end(() => done(x)), (error) => { if (--open === 0) end(() => fail(error)); });
+      const second = setTimeout(() => { open++; ask(); }, after);
+      const stop = setTimeout(() => end(() => fail(new AiUnavailableError("Gemini took too long"))), give);
+      ask();
+    }),
+  };
+}
+
 export function createLiveGateway(maxCallsPerMinute = CONFIG.MAX_CALLS_PER_MIN): AiGateway {
   return createGeminiGateway({ sdk: liveSdk(), models: CONFIG.MODELS, embedModel: CONFIG.EMBED_MODEL,
     embedDims: CONFIG.EMBED_DIMS, maxCallsPerMinute });

@@ -34,7 +34,7 @@ export function reportAlerts(open, operator = false) {
     const reading = snapshot.brief?.cases?.[c.id];
     const band = urgency(c, reading);
     const { label, symbol } = categories[band];
-    const source = VIA[c.via]?.[0] || (c.via === "call" ? "Call" : c.device ? "Phone" : c.demo ? "Demo" : "Report");
+    const source = VIA[c.via]?.[0] || (c.via === "call" ? "Call" : c.device ? "Phone" : c.demo ? "Simulated" : "Report");
     const count = h("span", { class: "alert-count" }, queue.length ? "+" + queue.length + " more" : "");
     const meta = [c.atLeast ? "Headcount unknown" : c.people ? c.people + (c.people === 1 ? " person" : " people") : "Flood report",
       c.depth && c.depth !== "unknown" && "Water: " + c.depth, "#" + c.id.slice(0, 6).toUpperCase()].filter(Boolean);

@@ -62,17 +62,17 @@ Without a key, reporting and dispatch still work using rules. Gemini Live requir
 
 Phones allow the microphone and GPS only over https. Run `npm run link` once, then `npm run share` to open the demo with a free public link. The QR codes under Connect phones use it. The control room still opens only on the laptop.
 
-**Messages.** Telegram, WhatsApp, SMS and Bluesky share one inbox (`src/intake.ts`). Gemini reads text, voice notes and photos. A report with a known place goes on the map. Without one it is a report with no location, and the sender is asked for it. Replies are fixed sentences in `src/replies.ts`, spoken as well for people who sent a voice note. Each service starts when its keys are in `.env` (see `.env.example`).
+**Messages.** Telegram, WhatsApp, SMS and Bluesky share one inbox (`src/intake.ts`). Gemini reads text, voice notes and photos. A report with a known place goes on the map. Without one it is a report with no location, and the sender is asked for it. Each new report is also answered once with what to do meanwhile, based on NDMA India and ready.gov advice. Replies are fixed sentences in `src/replies.ts`, spoken as well for people who sent a voice note. Each service starts when its keys are in `.env` (see `.env.example`).
 
 - Telegram: `TELEGRAM_BOT_TOKEN` from @BotFather. One running copy per bot.
-- SMS: an Android phone with SMS Gateway in cloud mode. Use a spare SIM: every text on it passes through this server. Names, short numbers and login codes are dropped unread.
-- Phone calls: Twilio rings the one number in `TWILIO_CALL_TO` from **Messages → Connect → Call my phone**. It asks in English, Hindi or Telugu, writes down each answer and Gemini reads it (`src/calls.ts`). Built for the free trial, which blocks live audio and ends a call after ten steps. Not yet tried with a real account.
+- SMS: an Android phone with SMS Gateway in cloud mode. Gemini reads any text with a hint of water, danger or people in need, in English, Hindi, Telugu or Urdu. If it turns out to be an everyday text, it is deleted, never shown and never answered. `SMS_KEYWORD` can be your own word instead, or `all` to let Gemini read every text. Answers need no keyword. Every text on that phone still passes through this server, so use a spare SIM if you can. The app cannot see RCS chats: on the receiving phone, turn RCS off in Google Messages. Names, short numbers, login codes and texts without the keyword are dropped: not stored and not sent to Gemini.
+- Phone calls: people dial `TWILIO_NUMBER`. In the Twilio console open **Try out Voice → Inbound → Custom** and paste the address from **Messages → Connect → Copy call address**. The first part of it changes when the public link does, unless `PUBLIC_HOOK_URL` is set to a fixed one. **Call my phone** rings the one number in `TWILIO_CALL_TO` instead. Anyone can also text the single word CALL to the SMS phone and be rung back, which costs the caller nothing. A trial account only rings verified phones; others are asked to write instead. It asks in English, Hindi or Telugu, writes down each answer and Gemini reads it (`src/calls.ts`). Built for the free trial, which blocks live audio and ends a call after ten steps. Not yet tried with a real account.
 - WhatsApp: prints its callback URL at startup. Not yet tried with a real number.
 - Bluesky: not yet tried with a real account.
 
 SMS, WhatsApp and phone calls need a public address. Some networks block the free link. A phone hotspot works. They use a separate port that serves nothing else.
 
-Place names come from `data/places-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts`. A name that fits two places is asked about, never guessed.
+Place names come from `data/places-hyderabad.json` and over 10,000 landmarks from `data/landmarks-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts` and `node scripts/build-landmarks.ts`. A name that fits two places is asked about, never guessed.
 
 ## Cities and administrators
 

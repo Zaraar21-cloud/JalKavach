@@ -20,6 +20,7 @@
 .message .state.ask { color: #a33a0b; }
 .message .state.reading { color: var(--blue); }
 .message .link { min-height: 32px; gap: 3px; }
+.description .said { white-space: pre-line; overflow-wrap: anywhere; }
 .message.is-other .said { color: var(--muted); font-size: 15px; }
 #nav button b { position: absolute; top: 0; left: calc(50% + 7px); min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--orange); color: white; font-size: 11px; font-weight: 750; line-height: 16px; }
 .pair-grid.single { grid-template-columns: minmax(0, 300px); justify-content: center; }
@@ -38,3 +39,5 @@
 }
 .via-call { color: #0a7a63; }
 .linklist .soft { margin-left: auto; min-height: 40px; padding: 0 14px; }
+#pair-devices .callback { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 13px 16px; border-radius: 14px; background: #e2f5ef; color: #00573f; line-height: 1.4; }
+.callback .i { flex: none; }

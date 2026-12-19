@@ -7,14 +7,36 @@ import express from "express";
 import { z } from "zod";
 import { Calls, callRoutes } from "./calls.ts";
 import type { Incoming, Intake, Via } from "./intake.ts";
+import { say } from "./replies.ts";
 import type { Speak } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
 
-export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string };
+export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string; hook?: string };
 type Env = Record<string, string | undefined>;
-type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs">>;
+type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs" | "missed" | "talking">>;
 type Get = typeof fetch;
 const MAX_MEDIA = 8_000_000;
+// Any one of these is enough for Gemini to read a text, in English, Hindi, Telugu or Urdu, with the usual
+// slips. Too wide is the safe side: Gemini decides, and an everyday text is deleted without an answer.
+const SURE = "f+l+[ou]+d+|baa?dh|baarh|varada|बाढ़|बाढ़|వరద|سیلاب";
+const HINT = [
+  "w[ao]*t+[ae]*r", "paa?ni", "nee?l+u", "neeru", "rain", "varsham", "baa?rish", "vaa?na\\b", "storm", "cyclone", "overflow", "submerge", "drown", "doob", "dub", "munig", "nala", "dam\\b", "river", "musi\\b", "lake",
+  "stuck", "stranded", "trap+ed", "rescue", "h+e+l+p", "save (?:us|me)", "sos", "emergency", "urgent", "danger", "112", "boat", "roof", "terrace", "evacuat", "shelter", "injur", "bleed", "unconscious", "ambulance", "insulin", "dialysis", "oxygen", "pregnan", "electr", "current\\b", "collaps",
+  "bacha+o", "bachalo", "madad", "ma+dat", "phas", "fas(?:a|e|i|ge|gaye)", "khatra", "jaldi", "naav", "chhat", "sahaa?yam", "kaa?paa?d", "rakshi", "chikku", "pramaa?dam", "padava", "midde", "meda\\b", "tondara", "twaraga", "tvaraga",
+  "ankle", "knee", "waist", "chest", "neck", "\\d+ ?(?:of us|ppl|persons?|members?|kids|log|mandi)", "people", "famil(?:y|ies)", "child", "elderly",
+  "पानी", "बारिश", "डूब", "फंस", "फँस", "मदद", "बचाओ", "बचा", "खतरा", "ख़तरा", "छत", "नाव", "जल्दी", "घायल", "लोग",
+  "నీళ్", "నీరు", "నీటి", "వర్షం", "వాన", "మునిగ", "మునుగ", "చిక్కు", "సహాయం", "సాయం", "కాపాడ", "రక్షి", "ప్రమాదం", "పడవ", "మిద్దె", "మేడ", "త్వరగా", "మంది", "గాయ",
+  "پانی", "مدد", "بچاؤ", "پھنس", "بارش", "ڈوب", "خطرہ",
+].join("|");
+const WORD = "(?<![\\p{L}\\p{M}\\p{N}])(?:";
+/** Whether a text may be for the desk. `sure` is false when only Gemini can tell. */
+function meant(text: string, word: string): { text: string; sure: boolean } | null {
+  const own = word.toLowerCase(), plain = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (own === "all") return { text, sure: false };
+  const sure = new RegExp(WORD + (own === "flood" ? SURE : plain) + ")", "iu").test(text);
+  if (!sure && (own !== "flood" || !new RegExp(WORD + HINT + ")", "iu").test(text))) return null;
+  return { sure, text: text.replace(new RegExp("^[\\s\\p{P}\\p{S}]*" + plain + "(?![\\p{L}\\p{M}])[\\s:,.!-]*", "iu"), "") || "hello" };
+}
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -32,16 +54,23 @@ export class Channels {
   #server?: Server;
   #tunnel?: () => void;
   #speak: Speak | null;
-  #secret = randomBytes(24).toString("hex"); // part of the SMS address, new on every start
+  #secret: string; // part of every address, so that only the service that was given it can post
   #smsHook = "";
   #link = ""; // the public address of the hooks server while it is open
   #calls: Calls;
-  #rang = 0;
+  #demo: boolean;
+  #rang = new Map<string, number>();
+  #again = 8000;
 
-  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean; places: string[] } = { demo: true, places: [] }) {
-    this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [] }, about.demo, about.places);
+  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean; again?: number } = { demo: true }) {
+    this.#again = about.again ?? this.#again;
+    this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [], missed: (via, id, from) => intake.missed?.(via, id, from) }, about.demo);
     this.#speak = speak;
+    this.#demo = about.demo;
     this.#env = env;
+    // Twilio keeps the address for incoming calls, so this part must survive a restart. It comes from a key only we hold.
+    const key = env.TWILIO_AUTH_TOKEN || env.SMS_GATE_PASSWORD || env.WHATSAPP_APP_SECRET;
+    this.#secret = key ? hmac(key.trim(), "jalkavach hooks").slice(0, 48) : randomBytes(24).toString("hex");
     this.#intake = intake;
     this.#get = get;
     const off = (via: Via, note: string): Link => ({ via, state: "off", note });
@@ -71,7 +100,11 @@ export class Channels {
     const hooked = ([sms && "sms", whatsapp && "whatsapp", call && "call"] as const).filter((x) => !!x);
     if (!hooked.length) return;
     for (const via of hooked) this.#set(via, { state: "wait", note: "Opening the public link" });
-    if (sms) this.#intake.connect("sms", (to, text) => this.#sms("messages", { textMessage: { text }, phoneNumbers: [to] }).then(() => {}));
+    if (sms) this.#intake.connect("sms", async (to, text, _ask, _aloud, later) => {
+      // The phone sends its newest message first, unless the older one matters more.
+      const { id } = await this.#sms("messages", { textMessage: { text }, phoneNumbers: [to], priority: later ? 100 : 120 });
+      setTimeout(() => void this.#sent(id), 25_000).unref();
+    });
     if (whatsapp) this.#intake.connect("whatsapp", (to, text, ask) => this.#whatsappSend(to, text, ask));
     const port = Number(e.HOOK_PORT || 3100);
     this.#server = this.hooks().listen(port, "127.0.0.1", () => void this.#open(port, hooked));
@@ -198,6 +231,14 @@ export class Channels {
     return this.#json("SMS", "https://api.sms-gate.app/3rdparty/v1/" + path, { method, body: body && JSON.stringify(body),
       headers: { Authorization: "Basic " + Buffer.from(SMS_GATE_USER!.trim() + ":" + SMS_GATE_PASSWORD!.trim()).toString("base64"), ...(body ? { "Content-Type": "application/json" } : {}) } });
   }
+  /** Android can put the phone's app to sleep. The desk should know that answers are waiting there. */
+  async #sent(id: string) {
+    const m = await this.#sms("messages/" + encodeURIComponent(id)).catch(() => null);
+    if (!m || this.#stopped || this.#links.sms.state !== "on") return;
+    const note = m.state === "Pending" ? "Replies are waiting. Open SMS Gate on the phone" : m.state === "Failed" ? "The phone could not send a reply" : "";
+    if (note && note !== this.#links.sms.note) console.warn("sms: " + note);
+    this.#set("sms", { note });
+  }
   #whatsapp(path: string, body?: object) {
     return this.#json("WhatsApp", "https://graph.facebook.com/" + (this.#env.WHATSAPP_VERSION || "v24.0") + "/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
       headers: { Authorization: "Bearer " + this.#env.WHATSAPP_TOKEN!.trim(), ...(body ? { "Content-Type": "application/json" } : {}) } });
@@ -213,14 +254,29 @@ export class Channels {
     return this.#json("Twilio", "https://api.twilio.com/2010-04-01/Accounts/" + encodeURIComponent(sid) + path, { method: form ? "POST" : "GET", body: form && new URLSearchParams(form),
       headers: { Authorization: "Basic " + Buffer.from(sid + ":" + TWILIO_AUTH_TOKEN!.trim()).toString("base64") } });
   }
-  async ring(): Promise<void> {
-    const to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "");
+  /** Rings the desk's own phone, or somebody who just asked for a call by text. */
+  async ring(to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "")): Promise<void> {
     if (!to || !/^\+\d{10,15}$/.test(to)) throw Error("Add TWILIO_CALL_TO with your phone number, starting with +91.");
-    if (this.#links.call.state !== "on") throw Error(this.#links.call.note || "Calls are not ready.");
-    if (Date.now() - this.#rang < 20_000) throw Error("A call was just started. Wait a moment.");
-    this.#rang = Date.now();
+    // Without a link Twilio has nobody to ask what to say. With one, try even if the last check failed.
+    if (!this.#link || this.#links.call.state === "off" || /not accepted/.test(this.#links.call.note)) throw Error(this.#links.call.note || "Calls are not ready.");
+    const now = Date.now();
+    for (const [k, at] of this.#rang) if (now - at > 3_600_000) this.#rang.delete(k);
+    if (now - (this.#rang.get(to) ?? 0) < 20_000) throw Error("A call was just started. Wait a moment.");
+    if (this.#rang.size >= 15) throw Error("Too many calls this hour.");
+    this.#rang.set(to, now);
     // A trial account refuses every other setting, even the default request method.
-    await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
+    const place = () => this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
+    for (let left = 3; ; left--)
+      try {
+        await place();
+        return;
+      } catch (error) {
+        if (!/no connection/.test((error as Error).message) || left === 1) {
+          this.#rang.delete(to); // it never rang, so they may ask again at once
+          throw error;
+        }
+        await wait(this.#again / 2);
+      }
   }
 
   /** The only routes a public link can reach. Every request must prove where it came from. */
@@ -236,11 +292,32 @@ export class Channels {
       if (!e.SMS_GATE_USER || !same(String(req.params.secret), this.#secret) || !signed) return void res.sendStatus(404);
       const m = text.safeParse(req.body);
       res.sendStatus(204);
+      // The phone may be somebody's own. A text with no sign of water, danger or people in need is dropped
+      // here: not stored, not read. The sender may already be talking to the desk, and then all of it counts.
+      const word = e.SMS_KEYWORD?.trim() || "FLOOD";
       const from = (m.data?.payload.sender ?? m.data?.payload.phoneNumber ?? "").replace(/[\s()-]/g, "");
       // Banks, shops and login codes come from names and short numbers. They are dropped unread.
-      if (!m.success || !/^\+?\d{10,15}$/.test(from) || /\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return;
+      // The log says why a text was dropped, never who sent it or what it said.
+      const drop = (why: string) => console.log("SMS dropped: " + why), own = e.SMS_NUMBER?.replace(/\D/g, "").slice(-10);
+      if (!m.success) return drop("not a text message");
+      if (!/^\+?\d{10,15}$/.test(from)) return drop("sent by a company or short number");
+      // The single word CALL: we ring back, so nobody pays for a call to a foreign number.
+      const call = m.data.payload.message.trim().match(/^[^\p{L}\p{M}]*(call|कॉल|కాల్)[^\p{L}\p{M}]*$/iu);
+      if (call && this.#links.call.state !== "off") {
+        const digits = from.replace(/\D/g, ""), to = "+" + (digits.length === 10 ? "91" + digits : digits.length === 11 && digits[0] === "0" ? "91" + digits.slice(1) : digits);
+        console.log("SMS asked for a call");
+        return void this.ring(to).catch(async (error: Error) => {
+          console.warn("The call back did not start: " + error.message.replace(/\+?\d{8,}/g, "…"));
+          if (/just started/.test(error.message) || (own && from.endsWith(own))) return;
+          await this.#sms("messages", { textMessage: { text: say("nocall", call[1] === "कॉल" ? "hi" : call[1] === "కాల్" ? "te" : "en", { demo: this.#demo })! }, phoneNumbers: [from], priority: 100 }).catch(() => {});
+        });
+      }
+      if (own && from.endsWith(own)) return drop("sent by this phone itself"); // or our own reply would come back as a new message
+      if (/\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return drop("a login code");
+      const body = m.data.payload.message.trim(), known = this.#intake.talking?.("sms", from), said = known ? { text: body, sure: true } : meant(body, word);
+      if (!said) return drop("no sign of water, danger or people in need");
       const at = Date.parse(m.data.payload.receivedAt ?? "");
-      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: m.data.payload.message, ...(at ? { at } : {}) });
+      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: said.text, ...(said.sure ? {} : { unsure: true }), ...(at ? { at } : {}) });
     });
     app.get("/hooks/whatsapp", (req, res) => {
       if (e.WHATSAPP_VERIFY && req.query["hub.mode"] === "subscribe" && same(String(req.query["hub.verify_token"]), e.WHATSAPP_VERIFY.trim())) return void res.type("text").send(String(req.query["hub.challenge"]).replace(/\D/g, ""));
@@ -268,22 +345,41 @@ export class Channels {
   /** A public https address for the hooks server. Cloudflare's quick link is free and needs no account. */
   async #open(port: number, hooked: ("sms" | "whatsapp" | "call")[]) {
     const [sms, whatsapp, call] = [hooked.includes("sms"), hooked.includes("whatsapp"), hooked.includes("call")];
-    const down = (note: string) => { for (const via of hooked) this.#set(via, { state: "down", note }); };
+    const down = (note: string) => {
+      this.#link = "";
+      for (const via of hooked) this.#set(via, { state: "down", note });
+    };
+    // Right after a change of network the first tries often fail. Keep at it until the service answers,
+    // the key turns out to be wrong, or a newer link takes over.
+    const keep = async (via: "sms" | "call", link: string, work: () => Promise<Partial<Link>>) => {
+      while (!this.#stopped && this.#link === link) {
+        try {
+          const now = await work();
+          if (this.#link === link) this.#set(via, { state: "on", note: "", ...now });
+          return;
+        } catch (error) {
+          const { status, message } = error as Error & { status?: number }, wrong = status === 401 || (via === "call" && status === 404);
+          this.#set(via, { state: "down", note: wrong ? (via === "sms" ? "The username or password was not accepted" : "The account SID or auth token was not accepted") : message + ". Trying again" });
+          if (wrong) return;
+          await wait(this.#again);
+        }
+      }
+    };
     const ready = async (link: string) => {
       this.#link = link;
-      if (call) await this.#twilio(".json").then(() => this.#set("call", { state: "on", note: "" }), (error: Error & { status?: number }) =>
-        this.#set("call", { state: "down", note: error.status === 401 || error.status === 404 ? "The account SID or auth token was not accepted" : error.message }));
       if (whatsapp) {
         this.#set("whatsapp", { state: "on", note: "", ...(this.#env.WHATSAPP_NUMBER ? { url: "https://wa.me/" + this.#env.WHATSAPP_NUMBER.replace(/\D/g, "") } : {}) });
         console.log("WhatsApp callback URL: " + link + "/hooks/whatsapp");
       }
-      if (sms) try {
+      if (call) void keep("call", link, async () => {
+        await this.#twilio(".json");
+        return { url: "tel:" + this.#env.TWILIO_NUMBER!.replace(/[^+\d]/g, ""), hook: link + "/hooks/call/" + this.#secret };
+      });
+      if (sms) void keep("sms", link, async () => {
         for (const old of await this.#sms("webhooks")) if (String(old.url).includes("/hooks/sms/")) await this.#sms("webhooks/" + encodeURIComponent(old.id), undefined, "DELETE");
         this.#smsHook = (await this.#sms("webhooks", { url: link + "/hooks/sms/" + this.#secret, event: "sms:received" })).id;
-        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") } : {}) });
-      } catch (error) {
-        this.#set("sms", { state: "down", note: (error as { status?: number }).status === 401 ? "The username or password was not accepted" : (error as Error).message });
-      }
+        return this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "all" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {};
+      });
     };
     if (this.#env.PUBLIC_HOOK_URL) return ready(this.#env.PUBLIC_HOOK_URL.trim().replace(/\/$/, ""));
     this.#tunnel = openLink(port, { ready: (url) => void ready(url), down });

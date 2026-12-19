@@ -1,7 +1,7 @@
 // Every automatic reply, word for word. Gemini never writes to the public: a reply must not
 // promise a rescue that nobody has sent. A native speaker should check the Hindi and Telugu.
 export type Lang = "en" | "hi" | "te";
-export type Line = "hello" | "where" | "closer" | "got" | "many" | "pin" | "exact" | "added" | "person" | "unread" | "outside" | "sent" | "arrived" | "aboard" | "landed" | "closed";
+export type Line = "hello" | "where" | "closer" | "got" | "many" | "pin" | "exact" | "added" | "person" | "unread" | "outside" | "sent" | "arrived" | "aboard" | "landed" | "closed" | "nocall" | "tips";
 
 const lines: Record<Line, Record<Lang, string>> = {
   hello: {
@@ -43,6 +43,13 @@ const lines: Record<Line, Record<Lang, string>> = {
   arrived: { en: "{crew} has arrived.", hi: "{crew} पहुँच गई है।", te: "{crew} చేరుకుంది." },
   aboard: { en: "You are on board. Going to {place}.", hi: "आप सवार हैं। {place} जा रहे हैं।", te: "మీరు ఎక్కారు. {place} కు వెళ్తున్నారు." },
   landed: { en: "Everyone on your report has been dropped at safety.", hi: "आपकी रिपोर्ट के सभी लोग सुरक्षित जगह पहुँच गए हैं।", te: "మీ రిపోర్ట్‌లోని అందరూ సురక్షిత ప్రదేశానికి చేరుకున్నారు." },
+  // Follows NDMA India's flood advice and ready.gov. It must never suggest that help is already coming.
+  tips: {
+    en: "Stay safe now:\n1. Go to the highest floor. Go on the roof only if you must, and signal from there.\n2. Do not touch anything electric if you are wet or standing in water. Switch off the mains only if it is dry there.\n3. Do not walk, swim or drive through the water.\n4. Do not eat or drink anything the flood water touched.\n5. Save your phone battery.",
+    hi: "अभी सुरक्षित रहें:\n1. सबसे ऊपर की मंज़िल पर जाएँ। छत पर तभी जाएँ जब ज़रूरी हो, और वहाँ से इशारा करें।\n2. गीले हों या पानी में खड़े हों तो बिजली की कोई चीज़ न छुएँ। मेन स्विच तभी बंद करें जब वहाँ सूखा हो।\n3. पानी में न चलें, न तैरें, न गाड़ी चलाएँ।\n4. बाढ़ का पानी जिस खाने या पानी को छू गया हो, उसे न लें।\n5. फ़ोन की बैटरी बचाएँ।",
+    te: "ఇప్పుడు సురక్షితంగా ఉండండి:\n1. అన్నిటికంటే పై అంతస్తుకు వెళ్లండి. తప్పనిసరి అయితేనే మేడ పైకి వెళ్లి, అక్కడి నుంచి సైగ చేయండి.\n2. తడిగా ఉన్నా, నీటిలో నిలబడి ఉన్నా కరెంటు వస్తువులను తాకకండి. అక్కడ పొడిగా ఉంటేనే మెయిన్ స్విచ్ ఆపండి.\n3. నీటిలో నడవకండి, ఈదకండి, వాహనం నడపకండి.\n4. వరద నీరు తగిలిన ఆహారం, నీరు తీసుకోకండి.\n5. ఫోన్ బ్యాటరీ ఆదా చేయండి.",
+  },
+  nocall: { en: "We could not call you. Text us where you are, how many people need help and how deep the water is.", hi: "हम आपको कॉल नहीं कर पाए। लिखकर बताइए आप कहाँ हैं, कितने लोगों को मदद चाहिए और पानी कितना गहरा है।", te: "మీకు కాల్ చేయలేకపోయాము. మీరు ఎక్కడ ఉన్నారు, ఎంత మందికి సహాయం కావాలి, నీరు ఎంత లోతుగా ఉంది మెసేజ్ చేయండి." },
   closed: { en: "The desk closed your report. If you still need help, write to us again.", hi: "कंट्रोल रूम ने आपकी रिपोर्ट बंद कर दी है। अगर अब भी मदद चाहिए तो फिर लिखें।", te: "కంట్రోల్ రూమ్ మీ రిపోర్ట్‌ను ముగించింది. ఇంకా సహాయం కావాలంటే మళ్లీ రాయండి." },
 };
 const real = { en: "If life is in danger, call 112.", hi: "जान को खतरा हो तो 112 पर कॉल करें।", te: "ప్రాణాపాయం ఉంటే 112 కు కాల్ చేయండి." };
@@ -60,6 +67,7 @@ open.closer = open.got;
 
 export function say(line: Line, lang: Lang, facts: { place?: string; crew?: string; demo?: boolean; then?: Line; open?: boolean }): string | null {
   if (facts.open && !["where", "closer", "got", "person"].includes(line)) return null;
+  if (line === "tips") return lines.tips[lang]; // the message before it already says to call 112
   const text = ((facts.open && open[line]) || lines[line])[lang].replace("{place}", facts.place || "…").replace("{crew}", facts.crew || "…");
   return [text, facts.then && !facts.open && lines[facts.then][lang], (facts.demo ? demo : real)[lang]].filter(Boolean).join(facts.open ? " " : "\n\n");
 }

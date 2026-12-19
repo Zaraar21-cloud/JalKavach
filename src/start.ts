@@ -1,4 +1,4 @@
-import { createLiveGateway } from "./ai/gateway.ts";
+import { createLiveGateway, hedged } from "./ai/gateway.ts";
 import { Channels } from "./channels.ts";
 import { speaker } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
@@ -22,7 +22,7 @@ if (!localSetup && !process.env.JALKAVACH_ADMIN_KEY)
 const ai = process.env.GEMINI_API_KEY ? createLiveGateway() : null;
 // Incoming messages have their own call budget, so a busy desk never delays reading one.
 const voice = process.env.GEMINI_API_KEY ? { key: process.env.GEMINI_API_KEY.trim() } : null;
-const reader = ai && createLiveGateway(Number(process.env.MESSAGE_CALLS_PER_MIN) || 20);
+const reader = ai && hedged(createLiveGateway(Number(process.env.MESSAGE_CALLS_PER_MIN) || 24), 4000);
 // Only expose the disposable rehearsal on a private physical LAN. The laptop
 // retains the loopback desk even if a network adapter goes offline.
 const lan = demo && Object.entries(networkInterfaces())
@@ -32,7 +32,7 @@ const lan = demo && Object.entries(networkInterfaces())
   .find((entry) => entry.family === "IPv4" && !entry.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address));
 const showcase: { phoneOrigin: string | null } = { phoneOrigin: lan ? "http://" + lan.address + ":" + port : null };
 const app = operations(demo ? { file, showcase, ai, reader, voice } : { file, adminKey: process.env.JALKAVACH_ADMIN_KEY, localSetup, ai, reader, voice });
-const channels = (app.locals.channels = new Channels(process.env, app.locals.intake, fetch, voice && speaker(voice.key), { demo, places: app.locals.places }));
+const channels = (app.locals.channels = new Channels(process.env, app.locals.intake, fetch, voice && speaker(voice.key), { demo }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void channels.stop().finally(() => process.exit(0)));
 app.listen(port, host, () => {
   console.log("JalKavach listening on", host, port, ai ? "with Gemini" : "without a Gemini key, using rules");
