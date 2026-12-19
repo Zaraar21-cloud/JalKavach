@@ -16,7 +16,7 @@ import type { AiSource, EvidenceFactor, Incident, IncidentRef, NeedType, ParsedR
 type Spot = { lat: number; lng: number };
 export type DeskCase = {
   id: string; owner: string; place: string; details: string; point?: Spot & { accuracy?: number }; people: number; picked: number;
-  depth?: string; created: number; closed?: string; same?: string; via?: Via | "voice"; approx?: boolean; atLeast?: boolean;
+  depth?: string; created: number; raisedAt?: number; closed?: string; same?: string; via?: Via | "voice"; approx?: boolean; atLeast?: boolean;
 };
 type Placed = DeskCase & { point: Spot };
 const placed = (c: DeskCase): c is Placed => !!c.point;
@@ -25,7 +25,7 @@ export type DeskRelief = { id: string; name: string; point: Spot; capacity?: num
 export type DeskInput = { cases: DeskCase[]; units: DeskUnit[]; relief: DeskRelief[]; localities: { id: string; name: string; lat: number; lng: number; aliases: string[] }[]; now: number };
 
 export type Reading = {
-  source: AiSource; language: string; summary: string; band: Incident["band"] | null; urgency: number; proof: number; tier: Incident["evidence_tier"] | null;
+  source: AiSource; language: string; summary: string; band: Incident["band"] | null; urgency: number; proof: number; reliability?: number; tier: Incident["evidence_tier"] | null;
   factors: EvidenceFactor[]; need: NeedType; vulnerable: boolean; forwarded: boolean; reports: number; sources: number; same: string | null; maybe: string[]; flags: string[];
   ask?: string; // what to ask someone who did not say where they are
 };
@@ -55,6 +55,18 @@ function byRule(c: DeskCase, r: RawReport, place: string): ParsedReport {
     firsthand: !forwarded, forwarded, checkable_detail: !forwarded && (c.people > 0 || !!c.depth), observed_at: forwarded ? null : r.sent_at, all_clear_scope: safe ? "unclear" : null,
     place_id: place, location_text: null, location_source: c.approx ? "text" : "gps", linked_report_id: null, location_confidence: c.approx ? "area" : "exact", location_flags: [], suggested_place_id: null, ask_back: null,
   };
+}
+
+// A reminder raises urgency once per incident. It is never a new evidence source.
+function reminderPoints(c: DeskCase) {
+  if (!c.raisedAt || c.closed || c.people <= c.picked) return 0;
+  const minutes = (c.raisedAt - c.created) / 60000;
+  return minutes >= 60 ? 10 : minutes >= 30 ? 5 : 0;
+}
+
+function withReminder(score: number, group: DeskCase[]) {
+  const best = group.reduce((max, c) => Math.max(max, reminderPoints(c)), 0);
+  return Math.min(100, score + (best ? best + 5 : 0));
 }
 
 /** One full pass over the open cases. `ai` may be the cache-only gateway, which keeps every rule working. */
@@ -142,6 +154,8 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const { incident, evidence } = deriveIncident(ref, ref.report_ids.map((id) => byId.get(id)!), linkOf, { place: places.get(ref.place_id)!, dispatched: sent, now, prev: null });
     const done = group.reduce((n, c) => n + c.picked, 0) + sum(sent.map((r) => ({ seats: r.capacity })));
     incident.outstanding = active(incident) ? Math.max(0, (incident.people.supported?.max ?? 4) - done) : 0;
+    incident.urgency = withReminder(incident.urgency, group);
+    incident.band = bandOf(incident.urgency);
     incidents.set(ref.id, incident);
     // The rescue is booked on one case, so a family reported twice does not take two boats.
     const open = group.filter((c) => !c.closed);
@@ -163,7 +177,7 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const parsed: ParsedReport = { ...rule, ...known, need_type: unread ? "rescue" : c.people ? known.need_type : "info", people_count: c.people || null, vulnerable: known.vulnerable || rule.vulnerable,
       water_level: rule.water_level ?? known.water_level, place_id: null, location_source: "none", location_confidence: "unknown" };
     const { score, factors } = scoreReport({ raw, parsed }, [{ raw, parsed }], [[c.id]]);
-    const urgency = c.people ? urgencyOf({ need_type: parsed.need_type, water_level: parsed.water_level, people_max: c.people, vulnerable: parsed.vulnerable, waited_min: now - raw.sent_at }) : 0;
+    const urgency = c.people ? withReminder(urgencyOf({ need_type: parsed.need_type, water_level: parsed.water_level, people_max: c.people, vulnerable: parsed.vulnerable, waited_min: now - raw.sent_at }), [c]) : 0;
     const named = gazetteer.find((p) => p.id === g.place_id);
     readings[c.id] = { source: parsed.ai_source, language: parsed.language, summary: parsed.english_summary, band: c.people ? bandOf(urgency) : null, urgency, proof: score,
       tier: score >= CONFIG.TIER_STRONG ? "strong" : score >= CONFIG.TIER_MODERATE ? "moderate" : "weak", factors, need: parsed.need_type, vulnerable: parsed.vulnerable, forwarded: parsed.forwarded,
@@ -193,6 +207,11 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const question = c && ruleQuestion(i, places.get("at:" + c.id)!, about);
     return question ? [{ id: "ask:" + c.id, caseId: c.id, question, english: question, source: "rule", about }] : [];
   });
+  // A later first-person confirmation does not change independent evidence or verification.
+  for (const c of input.cases) {
+    const r = readings[c.id];
+    if (r) r.reliability = Math.min(100, r.proof + reminderPoints(c));
+  }
   const rank = { critical: 0, high: 1, moderate: 2 };
   const order = input.cases.filter((c) => !c.closed).sort((a, b) => {
     const x = readings[a.id], y = readings[b.id], level = (r?: Reading) => (!r?.band ? 5 : r.same ? 4 : r.tier === "weak" ? 3 : rank[r.band]);

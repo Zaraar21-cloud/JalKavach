@@ -130,6 +130,11 @@ test("8-seat boat picks up four and reroutes, with double booking and stale boar
   await crew(act, assign(a, 4), 403);
   await crew(other, { action: "position", point, source: "gps" }, 403);
   await admin(act, assign(a, 4));
+  await visitor("cases/" + a + "/raise", {});
+  const reminded = await crew("desk");
+  assert.equal(reminded.cases[0].assigned, 4);
+  assert.ok(reminded.cases[0].raisedAt);
+  assert.equal(reminded.units[0].stops[0].caseId, a);
   const depart = { action: "depart", caseId: a };
   await admin(act, depart, 403);
   await crew(act, { ...depart, caseId: b }, 409);
@@ -234,4 +239,22 @@ test("only the administrator approves, and closing a false report never approves
   assert.equal((await read(id)).approved, false);
   await admin("cases/" + other + "/review", { priority: "standard", updated: (await read(other)).updated, close: "False report" });
   assert.deepEqual([(await read(other)).reviewed, (await read(other)).approved], [true, undefined]);
+});
+
+test("only the reporter can raise a pending rescue, once per five minutes, without duplicating it", async t => {
+  const { admin, visitor, url } = await desk(t);
+  await visitor("reports", report, 201);
+  const [c] = await visitor("mine");
+  const path = "cases/" + c.id + "/raise";
+  await client(url)(path, {}, 404);
+  await visitor(path, {});
+  await visitor(path, {}, 429);
+  const d = await admin("desk");
+  assert.equal(d.cases.length, 1);
+  assert.equal(d.cases[0].id, c.id);
+  assert.equal(d.cases[0].created, c.created);
+  assert.ok(d.cases[0].raisedAt);
+  assert.equal(d.cases[0].raisedAt, (await visitor("mine"))[0].raisedAt);
+  await visitor("cases/" + c.id + "/cancel", {});
+  await visitor(path, {}, 409);
 });

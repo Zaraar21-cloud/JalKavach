@@ -18,7 +18,8 @@ Your only job is to collect a report for the rescue desk:
 - how deep the water is: ankle, knee, waist or chest
 - whether anyone is hurt, elderly, a small child, pregnant, or needs medicine
 
-Location. ${near ? `The caller's phone has shared its exact position, ${near}. Do not ask where they are. Mention the area once so they can correct you. If the people who need help are somewhere else, ask for that place.` : "The phone has not shared a position. Ask for the area and a landmark. If the result says the place was not found, ask for a bigger area or another landmark nearby."}
+Location. First ask in the chosen language: "Should I use your location or a different location?" Wait for the answer. For current location save somewhere_else=false. For a different location save somewhere_else=true, omit place unless they volunteered an actual address, and say "Custom location. How many people need help?" Never ask for a custom address during this step. Keep the choice until explicitly changed. If the result says custom_pending, collect people and water depth first, then explain that the desk still needs a location.
+${near ? `The phone position is near ${near}. Do not ask where they are when they accept it.` : "The phone has not shared a position. If they choose current and it is unavailable, ask for an area and landmark."}
 
 Tools.
 - When you learn something new, call save_details first, without speaking, with everything you know so far. Speak once, after the result. Use numbers only when the caller said them. "Me, my wife and two children" is 4. Never guess a number, a place or a depth.
@@ -43,10 +44,10 @@ const tools = [{ functionDeclarations: [
     depth: { type: "STRING", enum: ["ankle", "knee", "waist", "chest"], description: "Water depth. Use chest for anything deeper." },
     place: { type: "STRING", description: "The place or landmark the caller named, in English letters" },
     area: { type: "STRING", description: "The wider area, if the caller named a second place" },
-    somewhere_else: { type: "BOOLEAN", description: "True when the people who need help are not where this phone is" },
+    somewhere_else: { type: "BOOLEAN", description: "True for different/custom location, false for current location. Omit until chosen." },
     danger: { type: "STRING", enum: ["critical", "urgent", "standard"], description: "critical: life in danger now. urgent: trapped but stable. standard: only reporting water" },
     what: { type: "STRING", description: "One short English sentence: what is happening, who is hurt or needs extra care" },
-  }, required: ["what"] } },
+  } } },
   { name: "send_report", description: "Send the report to the rescue desk. Only when save_details said ready, or without a place after asking twice.", behavior: "BLOCKING", parameters: { type: "OBJECT", properties: { without_place: { type: "BOOLEAN", description: "True only when the caller does not know where they are" } } } },
   { name: "end_call", description: "Hang up after saying goodbye.", behavior: "NON_BLOCKING", parameters: { type: "OBJECT", properties: {} } },
 ] }];

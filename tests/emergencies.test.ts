@@ -89,3 +89,23 @@ test("bundled Hyderabad buildings contain closed footprints and only optional he
   assert.equal(districts.size, 3);
   assert.ok(count > 26000);
 });
+
+test("Recent shows the ten newest matching submissions across priorities, ignoring edits", () => {
+  const cases = Array.from({ length: 13 }, (_, i) => ({ ...report, id: String(i), created: i,
+    priority: i === 0 ? "critical" : "standard", updated: 500 - i, place: i === 0 ? "Old Pier" : "Jetty " + i,
+    closed: i === 12 ? "Done" : "" }));
+  const input = { ...data, cases };
+  const recent = emergencies(input, "open", "recent");
+  assert.equal(recent.recent, 10);
+  assert.deepEqual(recent.rows.map((c: typeof report) => c.id), ["11","10","9","8","7","6","5","4","3","2"]);
+  assert.equal(emergencies(input, "all", "recent").rows[0].id, "12");
+  assert.equal(emergencies(input, "open", "recent", "Old Pier").rows[0].id, "0");
+  assert.equal(emergencies(input).rows[0].id, "0");
+});
+
+test("a reminder moves an existing report to the top of Recent without changing totals", () => {
+  const recent = emergencies({...data, cases: [...data.cases, {...report, id: "old", created: 2, raisedAt: 200}]}, "open", "recent");
+  assert.equal(recent.rows[0].id, "old");
+  assert.equal(recent.rows.length, 5);
+  assert.equal(recent.counts.high, 2);
+});

@@ -106,3 +106,16 @@ test("ground directions respect waypoints, boats get a pin and invalid targets g
   assert.equal(pickupLink("team", null), null);
   assert.equal(pickupLink("team", pin, [{lat: 100, lng: 1}]), null);
 });
+
+test("a reminder replaces the same popup once, even when the original is still visible", t => {
+  const { alerts, body, opened } = setup(t);
+  alerts.update({ cases: [] });
+  alerts.update({ cases: [first] });
+  const cases = [{ ...first, raisedAt: 400 }];
+  assert.equal(alerts.update({ cases }), true);
+  assert.match(body.textContent, /Raised again/);
+  assert.equal(alerts.update({ cases }), false);
+  body.find("alert-open")!.events.click();
+  assert.deepEqual(opened, [first.id]);
+  assert.equal(body.textContent, "");
+});

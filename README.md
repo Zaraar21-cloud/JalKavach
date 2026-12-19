@@ -46,9 +46,15 @@ The demonstration draws on Hyderabad floods from October 2020 to September 2025.
 
 The people and messages in the demo are invented. The places, dates and what happened there come from the news reports in `data/hyderabad.json`. The five shelters marked September 2025 were really used. Their map positions are approximate. Relief points marked Simulated are not official shelters.
 
-## Gemini
+## How JalKavach uses Google Gemini
 
-Put `GEMINI_API_KEY` in `.env` and restart. Gemini then reads each report, translates it, finds repeats and conflicts, and writes the reason for each suggestion. `src/desk-ai.ts` connects it to the desk through the tested pipeline in `src/pipeline`. Code scores the proof and plans the crews. Without a key, rules do the same steps and the page says **Rules, no Gemini key**.
+Set `GEMINI_API_KEY` in `.env` and restart the server. The startup log confirms whether Gemini is enabled. Keep the key on the server.
+
+- **Gemini Live** guides residents through a spoken report in English, Hindi or Telugu. When a phone position is available, callers can use it or choose a different location. Choosing “Custom location” skips the address question and moves to the people count. If no other place is supplied, the voice report goes to the desk without a pin.
+- **Gemini at the desk** translates reports, identifies possible duplicates, flags conflicting accounts and explains its suggestions. See [the desk integration](src/desk-ai.ts) and [the Gemini gateway](src/ai/gateway.ts).
+- **Dispatch decisions** stay with the administrator. Application code scores the evidence and proposes crew assignments for review.
+
+Without a key, reporting and dispatch still work using rules. Gemini Live requires a key. Automated tests use simulated AI responses so they can run offline.
 
 ## Voice and messages
 

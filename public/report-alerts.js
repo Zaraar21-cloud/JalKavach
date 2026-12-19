@@ -42,7 +42,7 @@ export function reportAlerts(open, operator = false) {
     const card = h("div", { class: "report-alert band-" + band },
       h("div", { class: "alert-header" },
         h("span", { class: "alert-priority" }, icon(symbol, 16), label),
-        h("span", {}, operator ? "New assignment" : "New report · " + source), count,
+        h("span", {}, c.reminder ? "Raised again" : operator ? "New assignment" : "New report · " + source), count,
         h("button", { type: "button", class: "alert-dismiss", "aria-label": "Dismiss report notification", onclick: advance }, "×")),
       h("strong", { dir: "auto" }, c.point ? c.place || "Pinned location" : "Location needed"),
       h("span", { class: "alert-meta" }, meta.join(" · ")),
@@ -74,14 +74,21 @@ export function reportAlerts(open, operator = false) {
       const stops = new Set(data.units[0]?.stops.map(s => s.caseId));
       for (const id of cases.keys()) if (!stops.has(id)) cases.delete(id);
     }
-    const added = seen ? [...cases.values()].filter(c => !seen.has(c.id) && !c.closed) : [];
-    seen = new Set(cases.keys());
-    const pending = queue.map(c => cases.get(c.id)).filter(c => c && !c.closed);
+    const added = [];
+    if (seen) for (const c of cases.values()) {
+      if (c.closed) continue;
+      if (!seen.has(c.id)) added.push(c);
+      else if ((c.raisedAt ?? 0) > seen.get(c.id)) added.push({ ...c, reminder: true });
+    }
+    seen = new Map([...cases.values()].map(c => [c.id, c.raisedAt ?? 0]));
+    const changed = new Set(added.map(c => c.id));
+    const pending = queue.filter(c => !changed.has(c.id) && cases.has(c.id) && !cases.get(c.id).closed)
+      .map(c => ({ ...cases.get(c.id), reminder: c.reminder }));
     queue.splice(0, queue.length, ...pending, ...added);
     const bands = Object.keys(categories);
     const rank = c => bands.indexOf(urgency(c, data.brief?.cases?.[c.id]));
     queue.sort((a, b) => rank(a) - rank(b) || a.created - b.created);
-    if (current && (!cases.has(current.id) || cases.get(current.id).closed)) advance();
+    if (current && (changed.has(current.id) || !cases.has(current.id) || cases.get(current.id).closed)) advance();
     else showNext();
     return added.length > 0;
   }

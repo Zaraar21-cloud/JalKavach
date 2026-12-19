@@ -2,7 +2,7 @@ import { h, icon, mount, model, s as svg } from "./dom.js";
 import { floodControls } from "./flood-map.js";
 import { createMap, POLL } from "./map.js";
 import { cityDirectory, crewEntry, pairDevices } from "./showcase.js";
-import { categories, emergencies, ringCounts, rings, urgency } from "./emergency-data.js";
+import { categories, emergencies, reportFilters, ringCounts, rings, urgency } from "./emergency-data.js";
 import { vessel } from "./vessel.js";
 import { connectDialog, messagesPage, viaTag, waiting as unread } from "./messages.js";
 import { talk } from "./voice.js";
@@ -84,6 +84,12 @@ const status = (c) =>
             : "Awaiting review";
 const when = (t) =>
   new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function reminderTime(c) {
+  const min = Math.max(0, Math.floor((c.raisedAt - c.created) / 60000));
+  const wait = min < 1 ? "under 1 min" : min < 60 ? min + " min" :
+    Math.floor(min / 60) + " hr" + (min % 60 ? " " + min % 60 + " min" : "");
+  return "Reported " + when(c.created) + " · Raised again " + when(c.raisedAt) + " · " + wait + " later";
+}
 const age = (t) => {
   const m = Math.floor((Date.now() - t) / 60000);
   return m <= 0 ? "just now" : m < 60 ? m + " min ago" : when(t);
@@ -269,7 +275,7 @@ export async function start(api) {
     render(force);
     if (admin && fresh) {
       void refreshHeat();
-      if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter && !ringFilter) content.scrollTop = 0;
+      if (!view && tab === "requests" && filter === "open" && !query && (!priorityFilter || priorityFilter === "recent") && !ringFilter) content.scrollTop = 0;
     }
     if (more && !fresh) {
       updated.set(more.caseId, Date.now());
@@ -318,7 +324,8 @@ export async function start(api) {
         await refresh(true);
       }
       if (e.status === 409) await refresh(true);
-      notify(e.message);
+      notify(path.endsWith("/raise") && e.message === "Unknown route."
+        ? "Reminder not sent. Restart the server to enable reminders." : e.message);
     } finally {
       sending = false;
       document.body.classList.remove("saving");
@@ -844,6 +851,7 @@ export async function start(api) {
       div("row", staff && reading(c.id) ? level(c, reading(c.id)) : severity(c), h("small", {}, ref(c) + " · " + when(c.created))),
       staff && c.via && viaTag(c.via),
       title(c.place, true),
+      c.raisedAt && h("small", {}, reminderTime(c)),
       h("strong", { "aria-live": "polite" }, status(c)),
       !staff && c.people > 0 && (!c.closed || c.safe === c.people) &&
         h("ol", { class: "journey", "aria-label": "Pickup progress" },
@@ -887,6 +895,26 @@ export async function start(api) {
         div(
           "record",
           description(c),
+          !c.closed && c.people > c.picked &&
+            (c.raisedAt && Date.now() - c.raisedAt < 300000
+              ? h("button", { class: "secondary raised-confirmed", type: "button", disabled: true, role: "status" }, icon("check"), "Alerted again")
+              : button("Still unresolved", "update", async (event) => {
+                  if (sending) return;
+                  const target = event.currentTarget;
+                  target.disabled = true;
+                  target.textContent = "Alerting desk…";
+                  try {
+                    await save("cases/" + c.id + "/raise", {}, () => {
+                      notify("Alerted again · " + ref(c));
+                      reminders?.postMessage("raised");
+                    });
+                  } finally {
+                    if (target.isConnected) {
+                      target.disabled = false;
+                      target.replaceChildren(icon("update"), "Still unresolved");
+                    }
+                  }
+                }, "secondary")),
           !c.closed && !c.point && button("Add my location", "pin", () => placeCase(c), "primary"),
           !c.closed &&
             !c.picked &&
@@ -969,8 +997,8 @@ export async function start(api) {
       ...b.checks.filter((x) => report(x.caseId)).slice(0, 2).map((x) => h("button", { type: "button", class: "checkline", onclick: () => go("case", x.caseId) }, icon("ask", 20), h("span", {}, h("strong", {}, "Check first"), h("small", {}, x.question)), icon("next", 16))));
   }
   function bandRow(counts, pressed, pick) {
-    return h("div", { class: "urgency-grid", role: "group", "aria-label": pressed === null ? "Open reports by priority" : "Filter by priority" },
-      Object.entries(categories).map(([key, { label, symbol, hint }]) =>
+    return h("div", { class: "urgency-grid", role: "group", "aria-label": pressed === null ? "Open reports by priority or recency" : "Filter by priority or recency" },
+      Object.entries(reportFilters).map(([key, { label, symbol, hint }]) =>
         h("button", { type: "button", class: "band-" + key, title: hint, "data-k": "band-" + key,
           "aria-pressed": pressed === null ? null : String(pressed === key), onclick: () => pick(key) },
           div("", icon(symbol, 20), h("strong", {}, counts[key])), h("span", {}, label))));
@@ -983,7 +1011,7 @@ export async function start(api) {
   const onDashboard = () => admin && !!api.token && !view && tab === "dashboard";
   /** The numbers and the most urgent cards. Each one opens the matching list in Emergencies. */
   function dashboard() {
-    const { counts, rows } = emergencies(data, "open", "critical");
+    const { counts, rows, recent } = emergencies(data, "open", "critical");
     const list = (scope, band = "", ring = "") => {
       filter = scope;
       priorityFilter = band;
@@ -995,7 +1023,7 @@ export async function start(api) {
     return [
       div("dash-numbers",
         ringRow((key) => list("all", "", key === "total" ? "" : key)),
-        bandRow(counts, null, (key) => list("open", key))),
+        bandRow({ ...counts, recent }, null, (key) => list("open", key))),
       div("queue-head", title("Top critical"), rows.length > 0 && button("Search critical reports", "search", () => list("open", "critical"), "link")),
       rows.length ? div("emergency-list", rows.slice(0, 6).map(emergencyRow)) : empty("No critical reports open", "Other reports are under Emergencies.", "check"),
     ];
@@ -1037,7 +1065,7 @@ export async function start(api) {
       if (moves) moves.hidden = narrowed;
       results.hidden = !narrowed;
       results.textContent = rows.length + (rows.length === 1 ? " match" : " matches") +
-        (ringFilter ? " · " + rings[ringFilter].label : "") + (priorityFilter ? " · " + categories[priorityFilter].label : "");
+        (ringFilter ? " · " + rings[ringFilter].label : "") + (priorityFilter ? " · " + reportFilters[priorityFilter].label : "");
       const waitingForPhone = !narrowed && filter === "devices";
       listing.replaceChildren(...(rows.length ? rows.map(emergencyRow) : [
         empty(waitingForPhone ? "No phone reports yet" : narrowed ? "No matches" : "No reports here",
@@ -1057,7 +1085,7 @@ export async function start(api) {
         scopes.map(([k, t, n]) => h("button", { type: "button", "data-k": "scope-" + k,
           "aria-pressed": String(filter === k), onclick: () => { filter = k; priorityFilter = ringFilter = ""; render(true); } },
           t, h("span", {}, n)))),
-      bandRow(counts, priorityFilter, (key) => { priorityFilter = priorityFilter === key ? "" : key; render(true); }),
+      bandRow({ ...counts, recent: initial.recent }, priorityFilter, (key) => { priorityFilter = priorityFilter === key ? "" : key; render(true); }),
       div("queue-search", icon("search", 20), search, clear),
       results, moves, listing,
     ];
@@ -1076,8 +1104,10 @@ export async function start(api) {
     return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r) + (fresh ? " arriving" : ""), style: fresh ? lag(arrivals.get(c.id)) : {},
       "data-k": "report-" + c.id, onclick: () => go("case", c.id, "requests") },
       div("row", h("span", { class: "tags" }, severity(c, r), c.via ? viaTag(c.via) : c.device ? pill("Phone", "ok") : c.demo && !showcase && pill("Simulated", "demo"),
-        ...proofTags(c, r), Date.now() - (updated.get(c.id) ?? 0) < 300_000 && pill("Updated", "ok")), h("small", {}, age(c.created))),
+        c.raisedAt && pill("Raised again", "again"), ...proofTags(c, r), Date.now() - (updated.get(c.id) ?? 0) < 300_000 && pill("Updated", "ok")), h("small", {}, age(c.raisedAt ?? c.created))),
       h("strong", {}, c.place),
+      c.raisedAt && h("small", { class: "reminder-time" }, reminderTime(c),
+        r?.reliability != null && r.reliability > r.proof && " · Reliability +" + (r.reliability - r.proof)),
       div("queue-meta", icon(c.closed ? "check" : c.people ? "people" : "water", 16), summary, h("small", {}, ref(c)), icon("next", 15)),
       r && r.reports > 1 && !r.same && h("small", { class: "count" }, icon("people", 15), r.sources === 1 ? r.reports + " copies of 1 message" : r.sources + " independent reporters"),
       r && !r.same && r.flags[0] && h("small", { class: "flag" }, icon("contradiction", 16), r.flags[0]));
@@ -1098,7 +1128,8 @@ export async function start(api) {
       div("row", h("h2", {}, icon("chip", 19), SOURCE[r.source] === "Gemini" ? "Gemini read this" : "Desk check"), level(c, r)),
       SOURCE[r.source] === "Gemini" && r.language !== "English" && div("translated", h("small", {}, "From " + r.language), p(r.summary)),
       ...r.flags.map((f) => div("flag", icon("contradiction", 17), f)),
-      div("proof", h("strong", {}, r.proof), h("span", {}, "of 100 proof"), h("i", { style: { "--v": r.proof / 100 } })),
+      div("proof", h("strong", {}, r.reliability ?? r.proof), h("span", {}, "of 100 reliability"), h("i", { style: { "--v": (r.reliability ?? r.proof) / 100 } })),
+      c.raisedAt && c.people > c.picked && h("small", {}, "Evidence " + r.proof + " · Resident follow-up +" + ((r.reliability ?? r.proof) - r.proof) + " · Urgency " + r.urgency + "/100"),
       h("ul", { class: "factors" }, r.factors.map((f) => h("li", { class: f.points ? "" : "off" }, icon(f.points ? "check" : "close", 13), PROOF[f.key]?.[1] ?? f.label))),
       r.reports > 1 && p(r.sources === 1 ? r.reports + " copies of one message. They count once." : r.reports + " reports from " + r.sources + " separate people."),
       ...twins.map((id) => div("twin", h("span", {}, h("small", {}, r.same === id ? "Same rescue as" : "Very close to"), h("strong", {}, report(id).place)), button("Join them", "merge", () => join(id), "soft"))),
@@ -1696,6 +1727,8 @@ export async function start(api) {
             : "No recent administrator connection.") + " For immediate help in India, call 112.";
     showPoint();
   }
+  const reminders = typeof BroadcastChannel === "function" ? new BroadcastChannel("jal.reminders") : null;
+  if (reminders && !resident) reminders.onmessage = () => void poll();
   if (resident) voiceOn = !!(await api.request("voice").catch(() => null))?.on;
   await refresh(true);
   await refreshCity();

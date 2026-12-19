@@ -410,3 +410,19 @@ test("the next demo report can be sent at once, and one without a location stays
   const pinned = after.cases.find((x: any) => x.id === c.id);
   assert.deepEqual([pinned.point.lat, pinned.located, pinned.approved, pinned.place], [17.3829, "officer", undefined, "Near Shankar Nagar"]);
 });
+
+test("elapsed time at reminder boosts reliability and urgency without adding independent evidence", async () => {
+  for (const point of [at(17.38,78.49), undefined]) {
+    const c = row("a", {point});
+    const read = async (r: DeskCase) => (await assess(input([r]), cacheOnlyGateway(), null)).cases.a;
+    const before = await read(c);
+    for (const [minutes, reliability, urgency] of [[5,0,0], [29,0,0], [30,5,10], [59,5,10], [60,10,15], [120,10,15]]) {
+      const after = await read({...c, raisedAt: c.created + minutes * 60000});
+      assert.equal(after.urgency, Math.min(100, before.urgency + urgency));
+      assert.equal(after.reliability, Math.min(100, before.proof + reliability));
+      assert.equal(after.proof, before.proof);
+      assert.equal(after.sources, before.sources);
+      assert.equal(after.reports, before.reports);
+    }
+  }
+});

@@ -75,6 +75,7 @@ export type Case = Omit<z.infer<typeof report>, "via" | "city"> & {
   approved?: boolean; // the administrator accepted it as true. Closing a false report never sets this
   located?: "officer" | "resident"; // who added the point later
   updated: number;
+  raisedAt?: number;
   city: string;
   same?: string; // joined to this case because both describe one rescue
   device?: boolean; // participant submission on an isolated demonstration server
@@ -674,6 +675,20 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       }
       c.updated = Math.max(c.updated + 1, Date.now());
       return "Location set · " + c.place + " · " + c.id.slice(0, 6);
+    });
+    res.json({ ok: true });
+  });
+  api.post("/cases/:id/raise", (req, res) => {
+    const own = state.cases.find(c => c.id === req.params.id && c.owner === res.locals.owner);
+    check(own, "Report unavailable.", 404);
+    change("Resident", own.city, d => {
+      const c = d.cases.find(c => c.id === own.id)!;
+      check(!c.closed && c.people > c.picked, "This pickup is no longer pending.");
+      const now = Date.now();
+      check(!c.raisedAt || now - c.raisedAt >= 300000, "Already raised. Please wait five minutes between reminders.", 429);
+      c.raisedAt = now;
+      c.updated = Math.max(c.updated + 1, now);
+      return "Raised again · Still unresolved · " + c.place + " · " + c.id.slice(0, 6);
     });
     res.json({ ok: true });
   });
