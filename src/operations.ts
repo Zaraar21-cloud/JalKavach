@@ -1,6 +1,7 @@
 import express from "express";
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import type { Share } from "./shared.ts";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { haversineKm } from "./geo.ts";
@@ -146,7 +147,7 @@ function check(ok: unknown, message: string, status = 409): asserts ok {
 }
 
 // Single server, serialized synchronous mutations. Persist before making any write visible.
-export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; reader?: AiGateway | null; voice?: { key: string; get?: typeof fetch } | null; random?: () => number; showcase?: { phoneOrigin: string | null }; remoteAdmin?: boolean }) {
+export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; reader?: AiGateway | null; voice?: { key: string; get?: typeof fetch } | null; random?: () => number; showcase?: { phoneOrigin: string | null }; remoteAdmin?: boolean; shared?: Share }) {
   const showcase = options.showcase;
   if (showcase && (options.file !== ":memory:" || options.adminKey || options.localSetup))
     throw Error("The showcase requires a separate memory database without production credentials.");
@@ -255,6 +256,39 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   const api = express.Router();
   app.use("/api", api);
   api.use(express.json({ limit: "12kb" }));
+  // Hosts that run several copies at once (Vercel) share one snapshot: each request starts from
+  // the newest one and saves its changes before answering, so sign-ins and the scenario match.
+  if (options.shared) {
+    const share = options.shared;
+    let seen = 0, last = "";
+    const pack = () => JSON.stringify({ state, sessions: [...sessions], next: demo.next, nextAt: demo.nextAt });
+    api.use(async (_req, res, next) => {
+      const s = await share.pull().catch((e: Error) => { console.error(e.message); return null; });
+      if (s && s.v > seen) {
+        seen = s.v;
+        state = s.state as State;
+        sessions.clear();
+        for (const [k, r] of s.sessions) sessions.set(k, r as Role);
+        demo.next = s.next;
+        if (state.demo?.on && !demo.running) demo.start();
+        if (!state.demo?.on && demo.running) demo.stop();
+        demo.nextAt = state.demo?.on ? s.nextAt : null;
+        for (const c of state.cities) look(c.id);
+        last = pack();
+      } else if (!s) last = "";
+      const json = res.json.bind(res);
+      res.json = (body: unknown) => {
+        const now = pack();
+        if (now === last) return json(body);
+        const v = Math.max(Date.now(), seen + 1);
+        void share.push({ v, ...JSON.parse(now) })
+          .then(() => { seen = v; last = now; }, (e: Error) => console.error(e.message))
+          .finally(() => json(body));
+        return res;
+      };
+      next();
+    });
+  }
   const localHost = (req: express.Request) =>
     ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") &&
     ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname) &&

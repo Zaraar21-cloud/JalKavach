@@ -4,6 +4,7 @@
 // (`npm run share`), so a deployment can never take a bot or webhook away from it.
 import { createLiveGateway, hedged } from "./src/ai/gateway.ts";
 import { operations } from "./src/operations.ts";
+import { supabaseShare } from "./src/shared.ts";
 
 const key = process.env.GEMINI_API_KEY?.trim();
 const ai = key ? createLiveGateway() : null;
@@ -13,7 +14,10 @@ const voice = key ? { key } : null;
 const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
 const app = operations({ file: ":memory:", showcase: { phoneOrigin: host ? "https://" + host : null }, ai, reader, voice,
   // The hosted demo has no laptop, so the rehearsal desk code opens the control room from anywhere.
-  remoteAdmin: true });
+  remoteAdmin: true,
+  // Vercel runs several copies; they share sign-ins and the scenario through Supabase.
+  shared: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? supabaseShare(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY.trim(), "jalkavach", process.env.JK_SHARE_PATH || "desk.json") : undefined });
 app.set("trust proxy", true);
 
 export default app;

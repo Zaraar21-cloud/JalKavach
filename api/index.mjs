@@ -2490,6 +2490,41 @@ function operations(options) {
   const api = express.Router();
   app2.use("/api", api);
   api.use(express.json({ limit: "12kb" }));
+  if (options.shared) {
+    const share = options.shared;
+    let seen = 0, last = "";
+    const pack = () => JSON.stringify({ state, sessions: [...sessions], next: demo2.next, nextAt: demo2.nextAt });
+    api.use(async (_req, res, next) => {
+      const s = await share.pull().catch((e) => {
+        console.error(e.message);
+        return null;
+      });
+      if (s && s.v > seen) {
+        seen = s.v;
+        state = s.state;
+        sessions.clear();
+        for (const [k, r] of s.sessions) sessions.set(k, r);
+        demo2.next = s.next;
+        if (state.demo?.on && !demo2.running) demo2.start();
+        if (!state.demo?.on && demo2.running) demo2.stop();
+        demo2.nextAt = state.demo?.on ? s.nextAt : null;
+        for (const c of state.cities) look(c.id);
+        last = pack();
+      } else if (!s) last = "";
+      const json = res.json.bind(res);
+      res.json = (body) => {
+        const now = pack();
+        if (now === last) return json(body);
+        const v = Math.max(Date.now(), seen + 1);
+        void share.push({ v, ...JSON.parse(now) }).then(() => {
+          seen = v;
+          last = now;
+        }, (e) => console.error(e.message)).finally(() => json(body));
+        return res;
+      };
+      next();
+    });
+  }
   const localHost = (req) => ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") && ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname) && !req.get("x-forwarded-for");
   const canSetup = (req) => !!options.localSetup && !state.admin && !envAdmin && !state.cities.some((c) => c.auth) && localHost(req);
   api.use((req, res, next) => {
@@ -3254,6 +3289,35 @@ function operations(options) {
   return app2;
 }
 
+// src/shared.ts
+function supabaseShare(url, key2, bucket = "jalkavach", path = "desk.json") {
+  const base = url.replace(/\/$/, "") + "/storage/v1";
+  const auth = { apikey: key2, authorization: "Bearer " + key2 };
+  let ready = null;
+  const ensure = () => ready ??= fetch(base + "/bucket", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ id: bucket, name: bucket, public: false })
+  }).then(() => void 0, () => void 0);
+  return {
+    async pull() {
+      await ensure();
+      const r = await fetch(`${base}/object/authenticated/${bucket}/${path}?t=${Date.now()}`, { headers: auth, cache: "no-store" });
+      if (!r.ok) return null;
+      return await r.json();
+    },
+    async push(s) {
+      await ensure();
+      const r = await fetch(`${base}/object/${bucket}/${path}`, {
+        method: "POST",
+        headers: { ...auth, "content-type": "application/json", "x-upsert": "true", "cache-control": "no-cache" },
+        body: JSON.stringify(s)
+      });
+      if (!r.ok) throw Error("Shared snapshot not saved: " + r.status + " " + (await r.text()).slice(0, 200));
+    }
+  };
+}
+
 // app.ts
 var key = process.env.GEMINI_API_KEY?.trim();
 var ai = key ? createLiveGateway() : null;
@@ -3267,7 +3331,9 @@ var app = operations({
   reader,
   voice,
   // The hosted demo has no laptop, so the rehearsal desk code opens the control room from anywhere.
-  remoteAdmin: true
+  remoteAdmin: true,
+  // Vercel runs several copies; they share sign-ins and the scenario through Supabase.
+  shared: process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? supabaseShare(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY.trim(), "jalkavach", process.env.JK_SHARE_PATH || "desk.json") : void 0
 });
 app.set("trust proxy", true);
 var app_default = app;
