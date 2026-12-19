@@ -80,6 +80,8 @@ Place names come from `data/places-hyderabad.json` and over 10,000 landmarks fro
 
 ## Emergencies
 
+Select **Recent** to see the 10 newest matching reports and reminders across all priority levels, newest first.
+
 The administrator desk opens on **Dashboard**, with the map, the report numbers and the top critical reports. Tap a number to open that list in **Emergencies**, or **Search critical reports** to search the critical ones.
 
 Open **Emergencies** on the administrator desk. The rings count every report received, as two pairs that each add up to the total: **Verified** and **Unverified**, **Location** and **No location**. Verified means the administrator approved the report or sent a crew to it. A ring pulses and shows what was added when its count goes up. Tap a ring to list its reports, and tap it again to clear it. While the demo runs, **Next report now** brings in the next report without waiting. Choose **Open**, **Closed**, **All** or, in the demo, **Phone** to see the priority totals for that group. Tap a priority to filter the list and highlight matching open pins. Tap it again to clear it. Search by place, report text, crew name or the six-character report reference. The match count changes as you type. **Dispatch suggestions** expands the crew recommendations.
