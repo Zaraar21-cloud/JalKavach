@@ -200,7 +200,11 @@ export class Intake {
       return this.#answer(key, open, had);
     }
     const known = exact ? null : this.#places.find(read.place, read.area);
-    return this.#answer(key, this.#create(message, exact ?? (known && { lat: known.lat, lng: known.lng, accuracy: known.radius }), known?.name), false);
+    const made = this.#create(message, exact ?? (known && { lat: known.lat, lng: known.lng, accuracy: known.radius }), known?.name);
+    await this.#answer(key, made, false);
+    // What to do meanwhile. Once for each report, right after the first answer.
+    const c = this.#case(made)!;
+    return this.tell(key, "tips", {}, !c.point || !!c.approx);
   }
   /** The message names a place that is clearly not where the open report is, and does not correct it. */
   #elsewhere(caseId: string, r: Read): boolean {
@@ -386,6 +390,6 @@ export class Intake {
     const t = this.#host.state().threads?.[key], send = t && this.#senders.get(t.via);
     if (!send || ++this.#count(key).out > 25) return;
     const text = say(line, t.lang, { ...facts, demo, then, open: t.via === "bluesky" });
-    if (text) await send(t.to, text, ask, !!t.aloud).catch((error) => console.error("A " + VIAS[t.via] + " reply was not sent:", (error as Error).message));
+    if (text) await send(t.to, text, ask, !!t.aloud && line !== "tips").catch((error) => console.error("A " + VIAS[t.via] + " reply was not sent:", (error as Error).message));
   }
 }

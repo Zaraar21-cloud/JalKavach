@@ -153,10 +153,10 @@ test("a private text that Gemini reads is never shown, kept or answered. A real 
   await message("+919800000011", "Please bring water home", sms);
   assert.deepEqual([(await admin("desk")).messages.length, sent.length], [0, 0]);
   await message("+919800000012", "water is rising, 4 of us in malakpet", sms);
-  assert.deepEqual([(await mine())[0].people, sent.length], [4, 1]);
+  assert.deepEqual([(await mine())[0].people, sent.length], [4, 2]); // the answer and what to do meanwhile
   await message("+919800000013", "bring water", sms);
   const [last] = (await admin("desk")).messages;
-  assert.deepEqual([last.state, last.by, sent.length, (await mine()).length], ["check", "rules", 1, 1], "Gemini is down: a person decides, nobody is answered");
+  assert.deepEqual([last.state, last.by, sent.length, (await mine()).length], ["check", "rules", 2, 1], "Gemini is down: a person decides, nobody is answered");
 });
 
 test("the administrator can place or set aside a waiting message, once", async (t) => {
@@ -193,7 +193,8 @@ test("the sender hears about every step, and a demo always says that no real boa
   await admin("units/" + u.id + "/action", { action: "assign", caseId: c.id, seats: 3, first: true });
   const demo = app.locals.demo();
   for (let i = 0, now = Date.now(); i < 4000 && !sent.some((s) => /dropped at safety/.test(s.text)); i++) demo.tick((now += 1000), 4);
-  const lines = sent.map((s) => s.text);
+  const lines = sent.map((s) => s.text).filter((x) => !x.startsWith("Stay safe"));
+  assert.equal(sent.length - lines.length, 1);
   for (const step of [u.name + " is on the way", u.name + " has arrived", "You are on board", "dropped at safety"]) assert.equal(lines.filter((l) => l.includes(step)).length, 1, step);
   assert.ok(lines.every((l) => l.includes("No real boat will come")));
 });
@@ -243,6 +244,21 @@ test("landmarks are found by the name people use, and the area decides between b
   assert.deepEqual(at("Malakpet metro station"), ["Malakpet", 250]);
   assert.equal(at("Rithik boys hostel", "Ghatkesar")[1], 1500, "an unknown building leaves the area");
   assert.equal(at("Yashoda hospital", "Ghatkesar")[0], "Ghatkesar", "a branch far from the named area is not used");
+});
+
+test("every new report is told once what to do meanwhile, in its own language", async (t) => {
+  const { ai } = reader({ place: "Malakpet", people: 3, reply_in: "te" }, { people: 4, same_rescue: true, reply_in: "te" }, { about: "other" }, { people: 2 });
+  const { message, sent } = await open(t, ai), tips = () => sent.filter((s) => /Stay safe now|సురక్షితంగా ఉండండి|सुरक्षित रहें/.test(s.text));
+  await message("w", "malakpet lo mugguram unnam", { via: "sms" });
+  assert.deepEqual([sent.length, tips().length], [2, 1]);
+  assert.match(tips()[0].text, /పై అంతస్తుకు/);
+  assert.ok(tips()[0].ask, "the location button stays");
+  await message("w", "naluguram", { via: "sms" });
+  await message("v", "pizza offer", { via: "sms" });
+  assert.equal(tips().length, 1, "not again for the same report, and not for spam");
+  await message("u", "two of us on a roof", { via: "bluesky" });
+  assert.equal(tips().length, 1, "not in public");
+  for (const lang of ["en", "hi", "te"] as const) assert.ok(!/(on the way|coming|until help|मदद आ|సహాయం వ)/i.test(say("tips", lang, {})!), "it never says that help is coming");
 });
 
 test("public replies never repeat a place or a rescue", () => {
