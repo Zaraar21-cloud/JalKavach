@@ -100,8 +100,9 @@ export class Channels {
     const hooked = ([sms && "sms", whatsapp && "whatsapp", call && "call"] as const).filter((x) => !!x);
     if (!hooked.length) return;
     for (const via of hooked) this.#set(via, { state: "wait", note: "Opening the public link" });
-    if (sms) this.#intake.connect("sms", async (to, text) => {
-      const { id } = await this.#sms("messages", { textMessage: { text }, phoneNumbers: [to], priority: 100 });
+    if (sms) this.#intake.connect("sms", async (to, text, _ask, _aloud, later) => {
+      // The phone sends its newest message first, unless the older one matters more.
+      const { id } = await this.#sms("messages", { textMessage: { text }, phoneNumbers: [to], priority: later ? 100 : 120 });
       setTimeout(() => void this.#sent(id), 25_000).unref();
     });
     if (whatsapp) this.#intake.connect("whatsapp", (to, text, ask) => this.#whatsappSend(to, text, ask));

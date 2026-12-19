@@ -125,7 +125,7 @@ test("a lost connection after a change of network does not switch calls or texts
 });
 
 test("texting CALL rings the sender back, and an unverified phone is told to write instead", async (t) => {
-  const rang: string[] = [], texts: any[] = [], got: unknown[] = [];
+  const rang: string[] = [], texts: any[] = [], got: unknown[] = [], senders = new Map<string, any>();
   const get = (async (url: string, init: any) => {
     if (url.endsWith("/Calls.json")) { const to = init.body.get("To"); rang.push(to); return to.endsWith("5") ? Response.json({ message: "The number " + to + " is unverified" }, { status: 400 }) : Response.json({ sid: "CA1" }); }
     if (url.endsWith("/messages")) texts.push(JSON.parse(init.body));
@@ -133,7 +133,7 @@ test("texting CALL rings the sender back, and an unverified phone is told to wri
   }) as unknown as typeof fetch, log = console.log, warn = console.warn, said: string[] = [];
   console.log = console.warn = (...a) => void said.push(a.join(" "));
   t.after(() => { console.log = log; console.warn = warn; });
-  const channels = new Channels({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "hidden", TWILIO_NUMBER: "+15005550006", SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", SMS_NUMBER: me, PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" }, { receive: async (m) => void got.push(m), connect: () => {}, needs: () => [], talking: () => false }, get);
+  const channels = new Channels({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "hidden", TWILIO_NUMBER: "+15005550006", SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", SMS_NUMBER: me, PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" }, { receive: async (m) => void got.push(m), connect: (via, send) => void senders.set(via, send), needs: () => [], talking: () => false }, get);
   channels.start();
   t.after(() => channels.stop());
   while (!channels.list().filter((l) => ["call", "sms"].includes(l.via)).every((l) => l.state === "on")) await new Promise((r) => setTimeout(r, 5));
@@ -148,6 +148,9 @@ test("texting CALL rings the sender back, and an unverified phone is told to wri
   assert.match(texts[0].textMessage.text, /could not call you/);
   await text("+919800000001", "Call me when you are free");
   assert.deepEqual([rang.length, texts.length, got.length], [4, 1, 0], "a friend who writes about a call is left alone");
+  await senders.get("sms")("+919800000001", "Your report is on the map", true, false);
+  await senders.get("sms")("+919800000001", "Stay safe now", true, false, true);
+  assert.ok(texts.at(-2).priority > texts.at(-1).priority, "the phone sends the answer before the advice");
   assert.ok(!said.join().match(/98000000/), "numbers are never logged");
 });
 

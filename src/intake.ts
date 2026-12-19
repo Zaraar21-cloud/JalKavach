@@ -21,7 +21,7 @@ export type Incoming = {
 };
 /** What a report still lacks, most important first. `again` means nothing about a flood was understood. */
 export type Need = "place" | "people" | "depth" | "landmark" | "again" | null;
-export type Sender = (to: string, text: string, ask: boolean, aloud: boolean) => Promise<void>;
+export type Sender = (to: string, text: string, ask: boolean, aloud: boolean, later?: boolean) => Promise<void>; // later: it belongs after the message before it
 
 const schema = z.object({
   about: z.enum(["rescue", "flood", "safe", "question", "other"]),
@@ -390,6 +390,6 @@ export class Intake {
     const t = this.#host.state().threads?.[key], send = t && this.#senders.get(t.via);
     if (!send || ++this.#count(key).out > 25) return;
     const text = say(line, t.lang, { ...facts, demo, then, open: t.via === "bluesky" });
-    if (text) await send(t.to, text, ask, !!t.aloud && line !== "tips").catch((error) => console.error("A " + VIAS[t.via] + " reply was not sent:", (error as Error).message));
+    if (text) await send(t.to, text, ask, !!t.aloud && line !== "tips", line === "tips").catch((error) => console.error("A " + VIAS[t.via] + " reply was not sent:", (error as Error).message));
   }
 }
