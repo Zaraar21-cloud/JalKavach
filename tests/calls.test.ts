@@ -25,6 +25,7 @@ test("a call asks only for what is missing, and the report is on the desk before
   assert.match(first, /Tell me where you are/);
   assert.match(first, /hints="[^"]*Chaderghat/);
   assert.match(await say({ SpeechResult: "we are four people on the roof" }), /Where are you\?/);
+  assert.equal(intake.needs("call", me)[0], "place");
   assert.match(await say({ SpeechResult: "charter ghat" }), /How deep is the water/);
   const admin = await login(app);
   let [c] = (await admin("desk")).cases;
@@ -92,6 +93,18 @@ test("the desk can ring only the number in .env, and the call address needs its 
   const good = await post(path);
   assert.match(good.headers.get("content-type")!, /text\/xml/);
   assert.ok((await good.text()).includes("https://hooks.example" + path));
+});
+
+test("somebody who cannot say where they are still leaves a report, and is told why no crew can come yet", async (t) => {
+  const { app, intake } = desk(t, { people: 2 }, {}, {}, { depth: "waist" });
+  const calls = new Calls(intake, true, []), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, From: me, ...extra }, "n");
+  await say({});
+  await say({ Digits: "1" });
+  let out = await say({ SpeechResult: "two of us need help" });
+  for (const words of ["I do not know", "it is dark", "waist"]) out = await say({ SpeechResult: words });
+  assert.match(out, /but not your location/);
+  const [c] = (await (await login(app))("desk")).cases;
+  assert.deepEqual([c.point, c.people, c.depth], [undefined, 2, "waist"]);
 });
 
 async function login(app: ReturnType<typeof operations>) {

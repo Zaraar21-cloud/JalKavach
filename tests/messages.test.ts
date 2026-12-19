@@ -65,15 +65,19 @@ test("an answer completes the first message, and a shared pin makes it exact", a
   await message("b", "water entered our house");
   assert.equal((await admin("desk")).messages[0].state, "where");
   assert.ok(sent[0].ask);
-  await message("b", "5 of us");
-  assert.equal((await mine()).length, 0, "still nowhere to send a crew");
-  await message("b", "Attapur");
   let [c] = await mine();
+  assert.deepEqual([c.point, c.place, c.people, c.atLeast], [undefined, "Location not given", 1, true], "on the desk at once, without a guessed pin");
+  await message("b", "5 of us");
+  assert.deepEqual([(await mine())[0].people, (await mine())[0].point], [5, undefined]);
+  assert.match(sent.at(-1)!.text, /where you are/);
+  await message("b", "Attapur");
+  [c] = await mine();
+  assert.ok((await admin("desk")).messages.every((m: any) => m.state === "map"));
   assert.deepEqual([c.place, c.people, c.depth], ["Attapur", 5, "knee"]);
   assert.equal(JSON.parse(asked[2].input[0].text).earlier.length, 2);
   await message("b", "", pin(17.3671, 78.4302));
   [c] = await mine();
-  assert.equal(c.approx, undefined);
+  assert.deepEqual([c.approx, c.located], [undefined, "resident"]);
   assert.deepEqual([c.point.lat, c.point.lng, (await mine()).length], [17.3671, 78.4302, 1]);
 });
 
@@ -134,7 +138,7 @@ test("a voice note goes to Gemini as sound and its words are kept", async (t) =>
 });
 
 test("the administrator can place or set aside a waiting message, once", async (t) => {
-  const { admin, message, mine } = await open(t, reader({ people: 2 }, {}).ai);
+  const { admin, message, mine, sent } = await open(t, reader({ people: 2 }, {}).ai);
   await message("j", "two of us, hurry");
   await message("k", "help");
   const [k, j] = (await admin("desk")).messages;
@@ -142,8 +146,20 @@ test("the administrator can place or set aside a waiting message, once", async (
   await admin("messages/" + j.id, { point: { lat: 17.38, lng: 78.48 } });
   await admin("messages/" + j.id, { point: { lat: 17.38, lng: 78.48 } }, 409);
   await admin("messages/" + k.id, { point: null });
-  assert.deepEqual((await mine()).map((c: any) => c.people), [2]);
+  const list = await mine(), done = list.find((c: any) => c.id === j.caseId), gone = list.find((c: any) => c.id === k.caseId);
+  assert.deepEqual([done.people, done.located, done.closed, gone.closed], [2, "officer", undefined, "Set aside by the desk"]);
   assert.deepEqual((await admin("desk")).messages.map((m: any) => m.state), ["other", "map"]);
+  assert.equal(sent.filter((s) => s.to === "chat-j" && /on the rescue map/.test(s.text)).length, 1, "the sender is told once");
+});
+
+test("a pin set from the report itself also settles the message and tells the sender", async (t) => {
+  const { admin, message, mine, sent } = await open(t, reader({ people: 2 }).ai);
+  await message("m", "two of us, hurry");
+  const [c] = await mine();
+  await admin("cases/" + c.id + "/locate", { lat: 17.3727, lng: 78.4988 });
+  assert.equal((await admin("desk")).messages[0].state, "map");
+  assert.match(sent.at(-1)!.text, /on the rescue map: Near/);
+  assert.equal((await mine())[0].approved, undefined, "a pin is not an approval");
 });
 
 test("the sender hears about every step, and a demo always says that no real boat comes", async (t) => {

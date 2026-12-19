@@ -723,7 +723,7 @@ export async function start(api) {
   }
   function speak() {
     talk(api, {
-      demo: showcase, notify,
+      demo: showcase, notify, city: () => city?.id,
       where: () => (point && !fetching ? { lat: point.lat, lng: point.lng, ...(point.accuracy ? { accuracy: point.accuracy } : {}) } : null),
       done: async (id) => { await refresh(true); void refreshHeat(); go("mine", id); },
       form: (facts) => { draft = facts; go(facts.danger === "standard" && !facts.people ? "flood" : "rescue"); },

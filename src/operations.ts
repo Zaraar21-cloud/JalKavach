@@ -15,7 +15,7 @@ import { Roads } from "./roads.ts";
 import { cacheOnlyGateway } from "./runtime.ts";
 import type { Link } from "./channels.ts";
 import { Intake, type Message, type Thread, type Via } from "./intake.ts";
-import { Places } from "./places.ts";
+import { NO_PLACE, Places } from "./places.ts";
 import { SPEECH, voicePass, type Speech } from "./voice.ts";
 import qrcode from "qrcode-generator";
 
@@ -126,7 +126,6 @@ export type State = {
 };
 type Role = { role: "super" | "admin" | "operator"; city: string; unitId?: string; until: number };
 const DEMO_CITY = "hyderabad";
-const NO_PLACE = "Location not given"; // replaced once the report has a pin
 // Public rehearsal codes. These are valid only for the in-memory showcase.
 const DESK_CODE = "4826", BOAT_CODE = "2718", PHONE_BOAT = "Boat 7";
 const PHONE_START = { lat: 17.386, lng: 78.498 };
@@ -675,6 +674,11 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.json({ ok: true });
   });
 
+  // The desk can also set a pin or close the report itself, without opening the message.
+  const settled = (m: Pick<Message, "state" | "caseId">) => {
+    const c = m.state === "where" && m.caseId ? state.cases.find((c) => c.id === m.caseId) : undefined;
+    return c?.point ? "map" : c?.closed ? "other" : m.state;
+  };
   api.get("/desk", (_req, res) => {
     const who = staff(res);
     if (who.role === "admin") lastDeskRead = Date.now();
@@ -701,7 +705,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       landmarks: state.landmarks.filter((l) => l.city === who.city),
       events: admin ? state.events.filter((e) => (e.city ?? home.id) === who.city).slice(0, 200) : [],
       brief: admin ? desk.brief(who.city) : null,
-      messages: admin ? (state.messages ?? []).filter((m) => m.city === who.city).slice(-100).reverse().map(({ thread, read, ...m }) => ({ ...m, english: read?.english ?? "", language: read?.language ?? "", people: read?.people ?? -1 })) : [],
+      messages: admin ? (state.messages ?? []).filter((m) => m.city === who.city).slice(-100).reverse().map(({ thread, read, ...m }) => ({ ...m, state: settled(m), english: read?.english ?? "", language: read?.language ?? "", people: read?.people ?? -1 })) : [],
       demo: admin && who.city === home.id ? { on: !!state.demo?.on, started: !!state.demo, left: home.demo.reports.length - demo.next, nextAt: demo.nextAt } : null,
     });
   });
@@ -723,12 +727,12 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     await app.locals.channels.ring().catch((error: Error) => { throw new Problem(409, error.message); });
     res.json({ ok: true });
   });
-  api.post("/messages/:id", async (req, res) => {
+  api.post("/messages/:id", (req, res) => {
     const { city } = staff(res, true);
     const b = z.strictObject({ point: point.nullable() }).parse(req.body);
     check(state.messages?.some((m) => m.id === req.params.id && m.city === city), "That message is no longer here.", 404);
     check(!b.point || cityAt(b.point)?.id === city, "Choose a place inside this city.", 422);
-    check(await intake.settle(String(req.params.id), b.point), "This message was just handled.");
+    check(intake.settle(String(req.params.id), b.point), "This message was just handled.");
     res.json({ ok: true });
   });
   api.post("/landmarks", (req, res) => {

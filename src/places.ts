@@ -10,6 +10,8 @@ const RADIUS: Record<string, number> = { landmark: 250, locality: 400, neighbour
 const SAME_KM = 1.5; // two entries this close are one place
 const AREA_KM = 5; // "Sai Nagar, Uppal" means the Sai Nagar near Uppal
 
+export const NO_PLACE = "Location not given"; // replaced once the report has a pin
+
 const plain = (s: string) => s.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 /** One key for the many Latin spellings of an Indian name: Chaderghat, Chadarghat, Chaadar Ghaat. */
 export function sound(s: string): string {

@@ -56,14 +56,15 @@ Put `GEMINI_API_KEY` in `.env` and restart. Gemini then reads each report, trans
 
 Phones allow the microphone and GPS only over https. Run `npm run link` once, then `npm run share` to open the demo with a free public link. The QR codes under Connect phones use it. The control room still opens only on the laptop.
 
-**Messages.** Telegram, WhatsApp, SMS and Bluesky share one inbox (`src/intake.ts`). Gemini reads text, voice notes and photos. A report with a known place goes on the map. Otherwise the sender is asked, and the message waits under Messages. Replies are fixed sentences in `src/replies.ts`, spoken as well for people who sent a voice note. Each service starts when its keys are in `.env` (see `.env.example`).
+**Messages.** Telegram, WhatsApp, SMS and Bluesky share one inbox (`src/intake.ts`). Gemini reads text, voice notes and photos. A report with a known place goes on the map. Without one it is a report with no location, and the sender is asked for it. Replies are fixed sentences in `src/replies.ts`, spoken as well for people who sent a voice note. Each service starts when its keys are in `.env` (see `.env.example`).
 
 - Telegram: `TELEGRAM_BOT_TOKEN` from @BotFather. One running copy per bot.
 - SMS: an Android phone with SMS Gateway in cloud mode. Use a spare SIM: every text on it passes through this server. Names, short numbers and login codes are dropped unread.
+- Phone calls: Twilio rings the one number in `TWILIO_CALL_TO` from **Messages → Connect → Call my phone**. It asks in English, Hindi or Telugu, writes down each answer and Gemini reads it (`src/calls.ts`). Built for the free trial, which blocks live audio and ends a call after ten steps. Not yet tried with a real account.
 - WhatsApp: prints its callback URL at startup. Not yet tried with a real number.
 - Bluesky: not yet tried with a real account.
 
-Only SMS and WhatsApp need a public address. They use a separate port that serves nothing else.
+SMS, WhatsApp and phone calls need a public address. Some networks block the free link. A phone hotspot works. They use a separate port that serves nothing else.
 
 Place names come from `data/places-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts`. A name that fits two places is asked about, never guessed.
 

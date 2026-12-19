@@ -25,6 +25,7 @@ Tools.
 - The result lists what is still missing. Ask for the first missing item. Never ask for something you already know.
 - When the result says ready, and the caller is in danger, call send_report at once and say that you are sending it. If nobody is in danger, repeat the facts in one sentence and ask if you should send it.
 - After send_report succeeds, say three things: the rescue desk has the report, a person will review it, and keep the phone on. Then ask if there is anything else. When they are done, say goodbye and call end_call.
+- If they cannot say where they are after you asked twice, call send_report with without_place set to true. Then tell them the desk cannot send anyone until it knows the place, and that they can add it later on this screen.
 - If send_report fails, tell them to press the Send button on the screen, or to call 112.
 
 Rules you never break.
@@ -46,7 +47,7 @@ const tools = [{ functionDeclarations: [
     danger: { type: "STRING", enum: ["critical", "urgent", "standard"], description: "critical: life in danger now. urgent: trapped but stable. standard: only reporting water" },
     what: { type: "STRING", description: "One short English sentence: what is happening, who is hurt or needs extra care" },
   }, required: ["what"] } },
-  { name: "send_report", description: "Send the report to the rescue desk. Only when save_details said ready.", behavior: "BLOCKING", parameters: { type: "OBJECT", properties: {} } },
+  { name: "send_report", description: "Send the report to the rescue desk. Only when save_details said ready, or without a place after asking twice.", behavior: "BLOCKING", parameters: { type: "OBJECT", properties: { without_place: { type: "BOOLEAN", description: "True only when the caller does not know where they are" } } } },
   { name: "end_call", description: "Hang up after saying goodbye.", behavior: "NON_BLOCKING", parameters: { type: "OBJECT", properties: {} } },
 ] }];
 

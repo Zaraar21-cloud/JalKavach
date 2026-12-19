@@ -134,7 +134,7 @@ class Call {
  * `where()` gives the phone's position or null. `done(id)` runs when the caller wants to follow the report.
  * `form(facts)` opens the written form with whatever was collected.
  */
-export function talk(api, { where, done, form, notify, demo }) {
+export function talk(api, { where, city, done, form, notify, demo }) {
   if (document.getElementById("voice")) return;
   let call = null, frame = 0, facts = {}, spot = null, reference = "", lines = [], language = "en", near = null, starting = false;
   const box = h("dialog", { id: "voice", "aria-labelledby": "voice-title" });
@@ -212,7 +212,7 @@ export function talk(api, { where, done, form, notify, demo }) {
     list.replaceChildren(fact("pin", t().place, at?.name), fact("people", t().people, facts.people > 0 ? String(facts.people) : ""), fact("water", t().depth, facts.depth ? t()[facts.depth] : ""));
     const live = call && !call.ended;
     actions.replaceChildren(...[
-      reference ? live && div("voice-sent", icon("check", 22), t().sent) : at && (facts.what || facts.people) && button(t().send, "send", () => void send().then((r) => r.sent ? (call?.ended ? finished() : call?.send({ realtimeInput: { text: "(The caller pressed Send. The report was sent. Tell them what happens next.)" } })) : notify(r.reason)), "primary"),
+      reference ? live && div("voice-sent", icon("check", 22), t().sent) : (at || !live) && (facts.what || facts.people) && button(t().send, "send", () => void send(!live).then((r) => r.sent ? (call?.ended ? finished() : call?.send({ realtimeInput: { text: "(The caller pressed Send. The report was sent. Tell them what happens next.)" } })) : notify(r.reason)), "primary"),
       live && div("pair", button(call.muted ? t().unmute : t().mute, "microphone", () => { call.muted = !call.muted; show(); }, "secondary" + (call.muted ? " on" : "")), button(t().end, "call", () => call.close(), "hangup")),
     ].filter(Boolean));
   }
@@ -233,21 +233,21 @@ export function talk(api, { where, done, form, notify, demo }) {
       const need = missing();
       return { missing: need, ready: !need.some((x) => x !== "depth"), already_sent: !!reference, place: placed()?.name ?? "" };
     }
-    if (name === "send_report") return send();
+    if (name === "send_report") return send(args.without_place === true);
     if (name === "end_call") { call.finish(); return { ok: true }; }
     return { error: "unknown" };
   }
   let sending = null;
-  function send() {
+  function send(lost = false) {
     return (sending ??= (async () => {
       if (reference) return { sent: true };
       const at = placed();
-      if (!at) return { sent: false, reason: "The place is not known yet. Ask for it." };
+      if (!at && !lost) return { sent: false, reason: "The place is not known yet. Ask for it." };
       const rescue = facts.people > 0 || facts.danger !== "standard";
-      const { lat, lng, accuracy } = at.point;
+      const { lat, lng, accuracy } = at?.point ?? {};
       try {
-        const { id } = await api.request("reports", { point: { lat, lng, ...(accuracy ? { accuracy } : {}) }, place: at.name.slice(0, 80), details: (facts.what ?? "").slice(0, 480), priority: facts.danger ?? (rescue ? "urgent" : "standard"),
-          depth: facts.depth ?? "unknown", people: facts.people > 0 ? facts.people : rescue ? 1 : 0, phone: "", via: "voice", ...(at.approx ? { approx: true } : {}), ...(rescue && !(facts.people > 0) ? { atLeast: true } : {}) });
+        const { id } = await api.request("reports", { ...(at ? { point: { lat, lng, ...(accuracy ? { accuracy } : {}) } } : { city: city() }), place: at ? at.name.slice(0, 80) : "Location not given", details: (facts.what ?? "").slice(0, 480), priority: facts.danger ?? (rescue ? "urgent" : "standard"),
+          depth: facts.depth ?? "unknown", people: facts.people > 0 ? facts.people : rescue ? 1 : 0, phone: "", via: "voice", ...(at?.approx ? { approx: true } : {}), ...(rescue && !(facts.people > 0) ? { atLeast: true } : {}) });
         reference = id;
         show();
         return { sent: true };

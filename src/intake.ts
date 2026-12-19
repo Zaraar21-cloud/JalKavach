@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { AiUnavailableError, type AiGateway, type InputPart } from "./ai/gateway.ts";
 import type { Case, State } from "./operations.ts";
-import { written, type Places } from "./places.ts";
+import { NO_PLACE, written, type Places } from "./places.ts";
 import { waterLevels } from "./report-map.ts";
 import { say, type Lang, type Line } from "./replies.ts";
 import type { Media } from "./types.ts";
@@ -30,7 +30,7 @@ const schema = z.object({
 export type Read = z.infer<typeof schema>;
 export type Message = {
   id: string; thread: string; via: Via; city: string; at: number; kind: "text" | "voice" | "photo" | "pin"; text: string;
-  // reading: with Gemini now. map: on a case. where: needs a place. check: a person should read it. other: not for the desk.
+  // reading: with Gemini now. map: on a case with a pin. where: on a case that has no place yet. check: a person should read it. other: not for the desk.
   state: "reading" | "map" | "where" | "check" | "other"; read?: Read; by?: "gemini" | "rules"; caseId?: string;
 };
 /** How to answer one sender. Stays on the server: the desk never receives `to`. */
@@ -74,12 +74,6 @@ export function readByRule(text: string, places: Places): Read {
   const depth = /\b(chest|neck|roof|chhaa?ti)\b/i.test(text) ? "chest" : /\b(waist|kamar|nadumu)\b/i.test(text) ? "waist" : /\b(knee|ghutn\w*|mokal\w*)\b/i.test(text) ? "knee" : /\bankle\b/i.test(text) ? "ankle" : "unknown";
   return { about: help ? "rescue" : water ? "flood" : "question", transcript: "", language: "Not read", reply_in: /[\u0C00-\u0C7F]/.test(text) ? "te" : /[\u0900-\u097F]/.test(text) ? "hi" : "en",
     english: text.slice(0, 200), people: n ? +n[1] : -1, depth, priority: depth === "chest" ? "critical" : help ? "urgent" : "standard", place, area: "", same_rescue: true };
-}
-
-/** An answer such as "Attapur" or "4 people" completes the message it answers. */
-function merge(old: Read, now: Read): Read {
-  return { ...now, about: ["other", "question"].includes(now.about) ? old.about : now.about, people: now.people > 0 ? now.people : old.people, depth: now.depth === "unknown" ? old.depth : now.depth,
-    priority: rank[old.priority] < rank[now.priority] ? old.priority : now.priority, ...(now.place ? {} : { place: old.place, area: old.area }) };
 }
 
 export class Intake {
@@ -155,41 +149,44 @@ export class Intake {
       read = readByRule(text, this.#places);
     }
     const words = text || read.transcript || read.english;
-    const open = this.#open(key), asked = recent.filter((x) => x.state === "where" && x.read), answers = read.place || read.people > 0 || read.depth !== "unknown";
-    const waiting = read.same_rescue ? asked : [], follows = read.same_rescue && (open || waiting.length) && answers;
-    if (follows && waiting.length) read = merge(waiting.at(-1)!.read!, read);
-    const lang = read.reply_in;
+    const open = this.#open(key), lang = read.reply_in, about = read.about;
+    const follows = read.same_rescue && !!open && (read.place || read.people > 0 || read.depth !== "unknown");
     this.#mark(id, { read, by, text: words });
     note((d) => { if (d.threads?.[key]) d.threads[key].lang = lang; });
     Object.assign(message, { read, by, text: words });
 
-    if (read.about === "other" && !follows) {
+    if (about === "other" && !follows) {
       this.#mark(id, { state: "other" });
       if (!recent.length) await this.tell(key, "hello");
       return;
     }
-    if (read.about === "question" && !follows) {
+    if ((about === "question" && !follows) || (about === "safe" && !open)) {
       this.#mark(id, { state: "check" });
       return this.tell(key, "person");
     }
-    if (read.about === "safe") {
-      if (!open) {
-        this.#mark(id, { state: "check" });
-        return this.tell(key, "person");
-      }
-      this.#update(open, message, null);
+    if (about === "safe") {
+      this.#update(open!, message, null);
       return this.tell(key, "added");
     }
     const exact = m.point ?? written(words) ?? this.#pin(key, at);
-    if (open && read.same_rescue) {
-      this.#update(open, message, exact);
-      return this.tell(key, "added", {}, !!this.#case(open)?.approx);
+    if (exact && !this.#host.cityAt(exact)) {
+      this.#mark(id, { state: "other" });
+      return this.tell(key, "outside");
     }
-    if (exact) return this.#place(key, message, exact, waiting);
-    const known = this.#places.find(read.place, read.area);
-    if (known) return this.#place(key, message, { lat: known.lat, lng: known.lng, accuracy: known.radius }, waiting, known.name);
-    this.#mark(id, { state: "where" });
-    return this.tell(key, "where", {}, true);
+    if (open && read.same_rescue) {
+      const had = !!this.#case(open)!.point;
+      this.#update(open, message, exact);
+      return this.#answer(key, open, had);
+    }
+    const known = exact ? null : this.#places.find(read.place, read.area);
+    return this.#answer(key, this.#create(message, exact ?? (known && { lat: known.lat, lng: known.lng, accuracy: known.radius }), known?.name), false);
+  }
+  /** Says what the desk has now, and asks for what is missing. */
+  #answer(key: string, caseId: string, had: boolean) {
+    const c = this.#case(caseId)!, then = c.atLeast ? "many" : undefined;
+    if (!c.point) return this.tell(key, "where", {}, true, then);
+    if (had) return this.tell(key, "added", {}, !!c.approx);
+    return this.tell(key, c.approx ? "closer" : "got", { place: c.place }, !!c.approx, then);
   }
 
   async #read(via: Via, text: string, media: Media | null, recent: Message[]): Promise<Read | null> {
@@ -209,8 +206,8 @@ export class Intake {
   /** For a phone call, where the next question has to be asked straight away. */
   needs(via: Via, from: string): Exclude<Need, null>[] {
     const key = digest(via + ":" + from), open = this.#open(key), c = open && this.#case(open);
-    if (!c) return [this.#host.state().messages?.findLast((m) => m.thread === key)?.state === "where" ? "place" : "again"];
-    return [c.atLeast && "people", (!c.depth || c.depth === "unknown") && "depth", c.approx && "landmark"].filter((x): x is "people" | "depth" | "landmark" => !!x);
+    if (!c) return ["again"];
+    return [!c.point && "place", c.atLeast && "people", (!c.depth || c.depth === "unknown") && "depth", c.approx && "landmark"].filter((x): x is Exclude<Need, "again" | null> => !!x);
   }
   #mark(id: string, change: Partial<Message>) {
     this.#host.note((d) => { const m = d.messages?.find((x) => x.id === id); if (m) Object.assign(m, change); });
@@ -228,58 +225,46 @@ export class Intake {
   }
 
   async #pinned(key: string, message: Message, point: Spot) {
-    const { note, state, cityAt } = this.#host;
-    if (!cityAt(point)) {
+    if (!this.#host.cityAt(point)) {
       this.#mark(message.id, { state: "other" });
       return this.tell(key, "outside");
     }
-    const waiting = (state().messages ?? []).filter((x) => x.thread === key && x.state === "where" && message.at - x.at < TALK_MS && x.read);
-    if (waiting.length) return this.#place(key, waiting.at(-1)!, point, [...waiting, message]);
     const open = this.#open(key);
-    if (open) {
-      this.#update(open, message, point);
-      return this.tell(key, "exact");
+    if (!open) {
+      this.#host.note((d) => { d.threads![key].pin = { ...point, at: message.at }; });
+      this.#mark(message.id, { state: "check" });
+      return this.tell(key, "pin");
     }
-    note((d) => { d.threads![key].pin = { ...point, at: message.at }; });
-    this.#mark(message.id, { state: "where" });
-    return this.tell(key, "pin");
+    const had = !!this.#case(open)!.point;
+    this.#update(open, message, point);
+    return had ? this.tell(key, "exact") : this.#answer(key, open, false);
   }
 
-  /** Puts a message on the rescue map. `known` is set when the point is only an area. */
-  async #place(key: string, message: Message, point: Spot, also: Message[] = [], known?: string) {
-    const made = this.#create(message, point, known, also);
-    if (!made) {
-      this.#mark(message.id, { state: "other" });
-      return this.tell(key, "outside");
-    }
-    const c = this.#case(made)!;
-    await this.tell(key, known ? "closer" : "got", { place: c.place }, !!known, c.atLeast ? "many" : undefined);
-  }
-  #create(message: Message, point: Spot, known?: string, also: Message[] = []): string | null {
-    const { cityAt, change, demo } = this.#host;
-    const city = cityAt(point), r = message.read ?? readByRule(message.text, this.#places);
-    if (!city) return null;
+  /** Opens a report. `known` is set when the point is only an area. Without a point it waits for one. */
+  #create(message: Message, point: Spot | null, known?: string): string {
+    const { cityAt, change, demo, home } = this.#host;
+    const city = (point && cityAt(point)?.id) || home, r = message.read ?? readByRule(message.text, this.#places);
     const id = digest("case:" + message.id), now = Date.now(), needsHelp = r.about !== "flood";
     const thread = this.#host.state().threads?.[message.thread];
     const digits = thread && ["whatsapp", "sms", "call"].includes(message.via) && !demo ? thread.to.replace(/[^+\d]/g, "").slice(0, 20) : "";
-    const text = [...also.filter((m) => m.id !== message.id && m.kind !== "pin"), message].map((m) => m.text).filter(Boolean).join("\n");
     // Reports that only name an area would sit exactly on top of each other. Each gets its own spot near the middle.
     const same = known ? this.#host.state().cases.filter((c) => c.approx && !c.closed && c.place === known).length : 0;
-    if (same) {
+    if (point && same) {
       const away = Math.min(70 * Math.sqrt(same), (point.accuracy ?? 400) / 2) / 111_320, turn = same * 2.4;
       point = { ...point, lat: point.lat + away * Math.cos(turn), lng: point.lng + (away * Math.sin(turn)) / Math.cos((point.lat * Math.PI) / 180) };
     }
-    change(VIAS[message.via], city.id, (d) => {
+    const place = known ?? (point ? this.#places.find(r.place, r.area)?.name || this.#places.beside(point) : NO_PLACE);
+    change(VIAS[message.via], city, (d) => {
       d.cases.push({
-        id, owner: digest("thread:" + message.thread), thread: message.thread, via: message.via, city: city.id,
-        point: { lat: point.lat, lng: point.lng, ...(point.accuracy ? { accuracy: Math.round(point.accuracy) } : {}) },
-        place: (known ?? (this.#places.find(r.place, r.area)?.name || this.#places.beside(point))).slice(0, 80), details: text.slice(0, 480), priority: r.priority, depth: r.depth,
+        id, owner: digest("thread:" + message.thread), thread: message.thread, via: message.via, city,
+        ...(point ? { point: { lat: point.lat, lng: point.lng, ...(point.accuracy ? { accuracy: Math.round(point.accuracy) } : {}) } } : {}),
+        place: place.slice(0, 80), details: message.text.slice(0, 480), priority: r.priority, depth: r.depth,
         // The number is never made up: an unknown headcount is kept as one and marked.
         people: needsHelp ? Math.min(999, Math.max(1, r.people)) : 0, ...(needsHelp && r.people < 1 ? { atLeast: true } : {}), ...(known ? { approx: true } : {}),
         phone: digits, created: message.at, updated: now, picked: 0, safe: 0, ...(demo ? { demo: true } : {}),
       });
-      for (const m of d.messages ?? []) if (m.id === message.id || also.some((x) => x.id === m.id)) Object.assign(m, { state: "map", caseId: id, city: city.id });
-      return "Received " + (needsHelp ? "rescue request" : "flood report") + " by " + VIAS[message.via] + " · " + d.cases.at(-1)!.place;
+      for (const m of d.messages ?? []) if (m.id === message.id) Object.assign(m, { state: point ? "map" : "where", caseId: id, city });
+      return "Received " + (needsHelp ? "rescue request" : "flood report") + " by " + VIAS[message.via] + " · " + place;
     });
     return id;
   }
@@ -297,12 +282,14 @@ export class Intake {
         if (r.depth !== "unknown") c.depth = r.depth;
         if (rank[r.priority] < rank[c.priority]) c.priority = r.priority;
       }
-      const known = !exact && c.approx && r ? this.#places.find(r.place, r.area) : null;
+      const known = !exact && (c.approx || !c.point) && r ? this.#places.find(r.place, r.area) : null;
       const to = exact && cityAt(exact)?.id === c.city ? exact : known && known.radius < (c.point?.accuracy ?? Infinity) ? { lat: known.lat, lng: known.lng, accuracy: known.radius } : null;
       if (to && !c.picked) {
+        if (!c.point) c.located = "resident";
         c.point = { lat: to.lat, lng: to.lng, ...(to.accuracy ? { accuracy: Math.round(to.accuracy) } : {}) };
-        if (exact) delete c.approx;
-        if (known) c.place = known.name;
+        if (known) Object.assign(c, { approx: true, place: known.name });
+        else delete c.approx;
+        if (c.place === NO_PLACE) c.place = this.#places.beside(to);
         // A crew that reached the old spot carries on to the new one.
         for (const u of d.units) if (u.stops[0]?.caseId === c.id) {
           u.arrived = false;
@@ -310,18 +297,25 @@ export class Intake {
         }
       }
       c.updated = Math.max(c.updated + 1, Date.now());
-      for (const m of d.messages ?? []) if (m.id === message.id) Object.assign(m, { state: "map", caseId, city: c.city });
+      for (const m of d.messages ?? []) if (m.id === message.id || m.caseId === caseId) Object.assign(m, { state: c.point ? "map" : "where", caseId, city: c.city });
       return (r?.about === "safe" ? "Sender says it is safe" : exact ? "Better location" : "More detail") + " by " + VIAS[message.via] + " · " + c.place;
     });
   }
 
   /** The administrator placed a waiting message on the map, or set it aside. */
-  async settle(id: string, point: Spot | null): Promise<boolean> {
-    const m = this.#host.state().messages?.find((x) => x.id === id && !["map", "reading"].includes(x.state));
-    if (!m) return false;
-    if (!point) this.#mark(id, { state: "other" });
-    else if (!this.#create(m, point)) return false;
-    else void this.tell(m.thread, "got", { place: this.#case(digest("case:" + id))!.place });
+  settle(id: string, point: Spot | null): boolean {
+    const m = this.#host.state().messages?.find((x) => x.id === id && ["where", "check"].includes(x.state)), c = m?.caseId ? this.#case(m.caseId) : undefined;
+    if (!m || (c && (c.point || c.closed))) return false;
+    if (!c && !point) this.#mark(id, { state: "other" });
+    else if (!c) void this.#answer(m.thread, this.#create(m, point), false);
+    else this.#host.change("Administrator", c.city, (d) => {
+      const x = d.cases.find((x) => x.id === c.id)!;
+      if (point) Object.assign(x, { point: { lat: point.lat, lng: point.lng }, located: "officer", place: this.#places.beside(point) });
+      else x.closed = "Set aside by the desk";
+      x.updated = Math.max(x.updated + 1, Date.now());
+      for (const y of d.messages ?? []) if (y.caseId === c.id) y.state = point ? "map" : "other";
+      return (point ? "Location set · " : "Set aside · ") + x.place + " · " + x.id.slice(0, 6);
+    });
     return true;
   }
 
@@ -342,7 +336,8 @@ export class Intake {
     };
     for (const c of after.cases) {
       if (!c.thread) continue;
-      const was = before.cases.some((x) => x.id === c.id) ? stage(before, c.id) : null, now = stage(after, c.id);
+      const old = before.cases.find((x) => x.id === c.id), was = old ? stage(before, c.id) : null, now = stage(after, c.id);
+      if (old && !old.point && c.point && c.located === "officer") void this.tell(c.thread, "got", { place: c.place });
       if (now && now.key !== was?.key && !(was?.line === "landed" && now.line === "closed")) void this.tell(c.thread, now.line, { crew: "crew" in now ? now.crew : "", place: "place" in now ? now.place : "" }, false, undefined, now.demo);
     }
   }

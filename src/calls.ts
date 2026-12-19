@@ -9,7 +9,7 @@ import type { Lang } from "./replies.ts";
 
 const VOICE: Record<Lang, [language: string, voice: string]> = { en: ["en-IN", "Google.en-IN-Chirp3-HD-Kore"], hi: ["hi-IN", "Google.hi-IN-Chirp3-HD-Kore"], te: ["te-IN", "Google.te-IN-Chirp3-HD-Kore"] };
 const STEPS = 9, THINK_MS = 3600, KEEP_MS = 20 * 60_000;
-type Line = Exclude<Need, null> | "what" | "silent" | "wait" | "unsure" | "bye" | "person";
+type Line = Exclude<Need, null> | "what" | "silent" | "wait" | "unsure" | "bye" | "lost" | "person";
 const lines: Record<Line, Record<Lang, string>> = {
   what: { en: "Tell me where you are, how many people need help, and how deep the water is.", hi: "बताइए आप कहाँ हैं, कितने लोगों को मदद चाहिए, और पानी कितना गहरा है।", te: "మీరు ఎక్కడ ఉన్నారు, ఎంత మందికి సహాయం కావాలి, నీరు ఎంత లోతుగా ఉంది, చెప్పండి." },
   place: { en: "Where are you? Say your area, and a landmark near you.", hi: "आप कहाँ हैं? अपना इलाका और पास की कोई पहचान वाली जगह बताइए।", te: "మీరు ఎక్కడ ఉన్నారు? మీ ప్రాంతం, దగ్గరలోని గుర్తు చెప్పండి." },
@@ -21,6 +21,7 @@ const lines: Record<Line, Record<Lang, string>> = {
   wait: { en: "One moment.", hi: "एक पल रुकिए।", te: "ఒక్క క్షణం." },
   unsure: { en: "I did not find that place.", hi: "वह जगह नहीं मिली।", te: "ఆ స్థలం దొరకలేదు." },
   bye: { en: "The rescue desk has your report. A person will review it. Keep this phone on.", hi: "कंट्रोल रूम को आपकी रिपोर्ट मिल गई है। कोई इसे देखेगा। अपना फ़ोन चालू रखिए।", te: "కంట్రోల్ రూమ్‌కు మీ రిపోర్ట్ అందింది. ఒకరు దీన్ని చూస్తారు. మీ ఫోన్ ఆన్‌లో ఉంచండి." },
+  lost: { en: "The rescue desk has your report, but not your location. A crew cannot come until the desk knows where you are. Keep this phone on.", hi: "कंट्रोल रूम को आपकी रिपोर्ट मिल गई है, लेकिन जगह पता नहीं है। जगह पता चलने तक टीम नहीं आ सकती। अपना फ़ोन चालू रखिए।", te: "కంట్రోల్ రూమ్‌కు మీ రిపోర్ట్ అందింది, కానీ మీరు ఎక్కడ ఉన్నారో తెలియదు. స్థలం తెలిసే వరకు బృందం రాలేదు. మీ ఫోన్ ఆన్‌లో ఉంచండి." },
   person: { en: "Someone at the desk will read what you said.", hi: "कंट्रोल रूम से कोई आपकी बात पढ़ेगा।", te: "కంట్రోల్ రూమ్‌లో ఒకరు మీరు చెప్పింది చదువుతారు." },
 };
 const last = {
@@ -88,7 +89,7 @@ export class Calls {
   #end(sid: string, c: Live): string {
     this.#live.delete(sid);
     const lang = c.lang!, left = this.#intake.needs("call", c.who);
-    return reply(speak(lang, lines[left.includes("place") || left.includes("again") ? "person" : "bye"][lang], last[this.#demo ? "demo" : "real"][lang]), "<Hangup/>");
+    return reply(speak(lang, lines[left.includes("again") ? "person" : left.includes("place") ? "lost" : "bye"][lang], last[this.#demo ? "demo" : "real"][lang]), "<Hangup/>");
   }
 }
 

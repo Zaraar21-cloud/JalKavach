@@ -167,7 +167,7 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const named = gazetteer.find((p) => p.id === g.place_id);
     readings[c.id] = { source: parsed.ai_source, language: parsed.language, summary: parsed.english_summary, band: c.people ? bandOf(urgency) : null, urgency, proof: score,
       tier: score >= CONFIG.TIER_STRONG ? "strong" : score >= CONFIG.TIER_MODERATE ? "moderate" : "weak", factors, need: parsed.need_type, vulnerable: parsed.vulnerable, forwarded: parsed.forwarded,
-      reports: 1, sources: 1, same: null, maybe: [], flags: named ? ["The message names " + named.name + ". Confirm it before setting the pin."] : [], ask: g.ask_back || CONFIG.ASK_BACK_FALLBACK };
+      reports: 1, sources: 1, same: null, maybe: [], flags: [named && "The message names " + named.name + ". Confirm it before setting the pin.", c.atLeast && "The sender has not said how many people."].filter((x) => !!x) as string[], ask: g.ask_back || CONFIG.ASK_BACK_FALLBACK };
   });
   // Two pins within shouting distance that nothing has matched yet: worth a look, never joined alone.
   const leads = [...primary.values()].filter((c) => c.people > 0);
