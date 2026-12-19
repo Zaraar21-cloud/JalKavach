@@ -1,10 +1,14 @@
 import { test, type TestContext } from "node:test";
 import { strict as assert } from "node:assert";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Channels } from "../src/channels.ts";
 import { operations } from "../src/operations.ts";
 import { speaker } from "../src/speech.ts";
+import { openLink } from "../src/tunnel.ts";
 import { instructions } from "../src/voice.ts";
 import { listen } from "./helpers/app.ts";
 
@@ -79,6 +83,20 @@ test("the voice is told what it may not promise, and where the phone is only whe
   assert.match(near, /Start in Hindi/);
   assert.match(near, /Do not ask where they are/);
   assert.match(near, /Golnaka/);
+});
+
+test("a blocked or lost public link is explained and comes back by itself", async (t) => {
+  // Stands in for cloudflared: blocked on the first start, connected on the second.
+  const script = `const fs = require("fs"), f = process.argv[1], first = !fs.existsSync(f); fs.writeFileSync(f, "");
+    if (first) { console.error("https://one-two.trycloudflare.com\\nSUMMARY: Environment has critical failures."); setTimeout(() => process.exit(1), 30); }
+    else { console.error("https://three-four.trycloudflare.com\\nRegistered tunnel connection"); setInterval(() => {}, 1000); }`;
+  const dir = mkdtempSync(join(tmpdir(), "jal-link-")), seen: string[] = [];
+  const url = await new Promise<string>((done) => {
+    const close = openLink(1, { ready: done, down: (why) => void seen.push(why) }, [process.execPath, "-e", script, join(dir, "started")], 20);
+    t.after(() => { close(); rmSync(dir, { recursive: true, force: true }); });
+  });
+  assert.equal(url, "https://three-four.trycloudflare.com");
+  assert.deepEqual(seen, ["This network blocks the free link. Use a phone hotspot"]);
 });
 
 test("visitors on the public link cannot reach the control room", async (t) => {

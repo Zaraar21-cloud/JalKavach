@@ -41,7 +41,10 @@ app.listen(port, host, () => {
   // the control room still opens on this computer only, and every record here is disposable.
   if (demo && process.argv.includes("--share")) openLink(port, {
     ready(url) { showcase.phoneOrigin = url; console.log("Phones can open", url); },
-    down: (why) => console.warn("No public link. " + why),
+    down(why) {
+      if (showcase.phoneOrigin?.startsWith("https:")) showcase.phoneOrigin = lan ? "http://" + lan.address + ":" + port : null;
+      console.warn("No public link. " + why);
+    },
   });
 });
 if (demo) console.log("Hyderabad demo · disposable data · http://127.0.0.1:" + port + "/admin");
