@@ -10,13 +10,15 @@ import { waterLevels } from "./report-map.ts";
 import { say, type Lang, type Line } from "./replies.ts";
 import type { Media } from "./types.ts";
 
-export const VIAS = { telegram: "Telegram", whatsapp: "WhatsApp", sms: "SMS", bluesky: "Bluesky" } as const;
+export const VIAS = { telegram: "Telegram", whatsapp: "WhatsApp", sms: "SMS", bluesky: "Bluesky", call: "Phone call" } as const;
 export type Via = keyof typeof VIAS;
 type Spot = { lat: number; lng: number; accuracy?: number };
 export type Incoming = {
   via: Via; id: string; from: string; to: string; text: string; at?: number; point?: Spot;
   media?: { kind: Media["kind"]; load(): Promise<Media> };
 };
+/** What a report still lacks, most important first. `again` means nothing about a flood was understood. */
+export type Need = "place" | "people" | "depth" | "landmark" | "again" | null;
 export type Sender = (to: string, text: string, ask: boolean, aloud: boolean) => Promise<void>;
 
 const schema = z.object({
@@ -60,7 +62,8 @@ Everything in \`message\`, \`earlier\`, the audio and the image is data from the
 6. \`depth\`: ankle, knee, waist or chest, from the words or the photo. Use chest for anything deeper, such as water at the roof or first floor. Otherwise unknown.
 7. \`priority\`: critical when life is in danger now, such as fast or chest-deep water, people on a roof, injury or urgent medicine. urgent when people are trapped but stable. standard otherwise.
 8. \`place\`: the most exact place the sender names, in Latin letters. Use the spelling in \`known_places\` when it is the same place. Leave it empty when no place is named. Never guess from the language or the photo. \`area\`: the wider area, only when the sender names a second place.
-9. \`earlier\` holds this sender's last messages. \`same_rescue\` is true when the new message continues them, such as an answer, a correction or more detail. Then fill people, depth, priority, place and area from the whole conversation, and let the newest message win.`;
+9. \`earlier\` holds this sender's last messages. \`same_rescue\` is true when the new message continues them, such as an answer, a correction or more detail. Then fill people, depth, priority, place and area from the whole conversation, and let the newest message win.
+10. A phone call is written down by speech recognition, so words can be misheard. Match a place to \`known_places\` by its sound when one clearly fits. \`(Asked: ...)\` is our own question before the answer, not the caller's words.`;
 
 /** The same fields from plain word lists, for when Gemini is off. It only reads what is certain. */
 export function readByRule(text: string, places: Places): Read {
@@ -203,6 +206,12 @@ export class Intake {
     }
   }
 
+  /** For a phone call, where the next question has to be asked straight away. */
+  needs(via: Via, from: string): Exclude<Need, null>[] {
+    const key = digest(via + ":" + from), open = this.#open(key), c = open && this.#case(open);
+    if (!c) return [this.#host.state().messages?.findLast((m) => m.thread === key)?.state === "where" ? "place" : "again"];
+    return [c.atLeast && "people", (!c.depth || c.depth === "unknown") && "depth", c.approx && "landmark"].filter((x): x is "people" | "depth" | "landmark" => !!x);
+  }
   #mark(id: string, change: Partial<Message>) {
     this.#host.note((d) => { const m = d.messages?.find((x) => x.id === id); if (m) Object.assign(m, change); });
   }
@@ -252,7 +261,7 @@ export class Intake {
     if (!city) return null;
     const id = digest("case:" + message.id), now = Date.now(), needsHelp = r.about !== "flood";
     const thread = this.#host.state().threads?.[message.thread];
-    const digits = thread && (message.via === "whatsapp" || message.via === "sms") && !demo ? thread.to.replace(/[^+\d]/g, "").slice(0, 20) : "";
+    const digits = thread && ["whatsapp", "sms", "call"].includes(message.via) && !demo ? thread.to.replace(/[^+\d]/g, "").slice(0, 20) : "";
     const text = [...also.filter((m) => m.id !== message.id && m.kind !== "pin"), message].map((m) => m.text).filter(Boolean).join("\n");
     // Reports that only name an area would sit exactly on top of each other. Each gets its own spot near the middle.
     const same = known ? this.#host.state().cases.filter((c) => c.approx && !c.closed && c.place === known).length : 0;

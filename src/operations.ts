@@ -336,6 +336,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     demo: !!showcase,
   }, options.reader ?? null, places);
   app.locals.intake = intake;
+  app.locals.places = places.names;
   const demoOn = (city: string) => city === home.id && (!!state.demo?.on || state.cases.some((c) => c.demo && !c.closed));
   const openCities = () => state.cities.map(({ auth, ready, ...c }) => c);
 
@@ -684,6 +685,13 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       code.make();
       return { ...l, qr: code.createDataURL(6, 24) };
     }));
+  });
+  // Rings the one number kept in .env, so this page can never be used to call anyone else.
+  api.post("/call", async (_req, res) => {
+    staff(res, true);
+    check(app.locals.channels, "Calls are not set up here.", 503);
+    await app.locals.channels.ring().catch((error: Error) => { throw new Problem(409, error.message); });
+    res.json({ ok: true });
   });
   api.post("/messages/:id", async (req, res) => {
     const { city } = staff(res, true);

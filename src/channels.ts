@@ -5,12 +5,14 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import express from "express";
 import { z } from "zod";
+import { Calls, callRoutes } from "./calls.ts";
 import type { Incoming, Intake, Via } from "./intake.ts";
 import type { Speak } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
 
 export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string };
 type Env = Record<string, string | undefined>;
+type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs">>;
 type Get = typeof fetch;
 const MAX_MEDIA = 8_000_000;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
@@ -22,7 +24,7 @@ const hmac = (key: string, text: string | Buffer) => createHmac("sha256", key).u
 
 export class Channels {
   #env: Env;
-  #intake: Pick<Intake, "receive" | "connect">;
+  #intake: Inbox;
   #get: Get;
   #links: Record<Via, Link>;
   #stopped = false;
@@ -32,8 +34,12 @@ export class Channels {
   #speak: Speak | null;
   #secret = randomBytes(24).toString("hex"); // part of the SMS address, new on every start
   #smsHook = "";
+  #link = ""; // the public address of the hooks server while it is open
+  #calls: Calls;
+  #rang = 0;
 
-  constructor(env: Env, intake: Pick<Intake, "receive" | "connect">, get: Get = fetch, speak: Speak | null = null) {
+  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean; places: string[] } = { demo: true, places: [] }) {
+    this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [] }, about.demo, about.places);
     this.#speak = speak;
     this.#env = env;
     this.#intake = intake;
@@ -44,6 +50,7 @@ export class Channels {
       whatsapp: off("whatsapp", "Add the WhatsApp keys"),
       sms: off("sms", "Add SMS_GATE_USER and SMS_GATE_PASSWORD"),
       bluesky: off("bluesky", "Add BLUESKY_HANDLE and BLUESKY_APP_PASSWORD"),
+      call: off("call", "Add the Twilio keys"),
     };
   }
   list(): Link[] {
@@ -60,13 +67,15 @@ export class Channels {
     if (e.TELEGRAM_BOT_TOKEN) void this.#telegram(e.TELEGRAM_BOT_TOKEN.trim());
     if (e.BLUESKY_HANDLE && e.BLUESKY_APP_PASSWORD) void this.#bluesky(e.BLUESKY_HANDLE.trim().replace(/^@/, ""), e.BLUESKY_APP_PASSWORD.trim());
     const sms = !!(e.SMS_GATE_USER && e.SMS_GATE_PASSWORD), whatsapp = !!(e.WHATSAPP_TOKEN && e.WHATSAPP_PHONE_ID && e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY);
-    if (!sms && !whatsapp) return;
-    for (const via of [sms && "sms", whatsapp && "whatsapp"] as const) if (via) this.#set(via, { state: "wait", note: "Opening the public link" });
+    const call = !!(e.TWILIO_ACCOUNT_SID && e.TWILIO_AUTH_TOKEN && e.TWILIO_NUMBER);
+    const hooked = ([sms && "sms", whatsapp && "whatsapp", call && "call"] as const).filter((x) => !!x);
+    if (!hooked.length) return;
+    for (const via of hooked) this.#set(via, { state: "wait", note: "Opening the public link" });
     if (sms) this.#intake.connect("sms", (to, text) => this.#sms("messages", { textMessage: { text }, phoneNumbers: [to] }).then(() => {}));
     if (whatsapp) this.#intake.connect("whatsapp", (to, text, ask) => this.#whatsappSend(to, text, ask));
     const port = Number(e.HOOK_PORT || 3100);
-    this.#server = this.hooks().listen(port, "127.0.0.1", () => void this.#open(port, sms, whatsapp));
-    this.#server.on("error", () => { for (const via of ["sms", "whatsapp"] as const) if (this.#links[via].state !== "off") this.#set(via, { state: "down", note: "Port " + port + " is in use" }); });
+    this.#server = this.hooks().listen(port, "127.0.0.1", () => void this.#open(port, hooked));
+    this.#server.on("error", () => { for (const via of hooked) this.#set(via, { state: "down", note: "Port " + port + " is in use" }); });
   }
   async stop() {
     this.#stopped = true;
@@ -198,6 +207,21 @@ export class Channels {
       ...(ask ? { type: "interactive", interactive: { type: "location_request_message", body: { text }, action: { name: "send_location" } } } : { type: "text", text: { body: text } }) });
   }
 
+  // Calls: Twilio rings the phone in .env, because a call to its foreign number would cost the caller.
+  #twilio(path: string, form?: Record<string, string>) {
+    const { TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN } = this.#env, sid = TWILIO_ACCOUNT_SID!.trim();
+    return this.#json("Twilio", "https://api.twilio.com/2010-04-01/Accounts/" + encodeURIComponent(sid) + path, { method: form ? "POST" : "GET", body: form && new URLSearchParams(form),
+      headers: { Authorization: "Basic " + Buffer.from(sid + ":" + TWILIO_AUTH_TOKEN!.trim()).toString("base64") } });
+  }
+  async ring(): Promise<void> {
+    const to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "");
+    if (!to || !/^\+\d{10,15}$/.test(to)) throw Error("Add TWILIO_CALL_TO with your phone number, starting with +91.");
+    if (this.#links.call.state !== "on") throw Error(this.#links.call.note || "Calls are not ready.");
+    if (Date.now() - this.#rang < 20_000) throw Error("A call was just started. Wait a moment.");
+    this.#rang = Date.now();
+    await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret, Method: "POST" });
+  }
+
   /** The only routes a public link can reach. Every request must prove where it came from. */
   hooks() {
     const app = express(), e = this.#env;
@@ -234,18 +258,20 @@ export class Channels {
           ...(m.location ? { point: { lat: Number(m.location.latitude), lng: Number(m.location.longitude) } } : {}), ...(file ? { media: { kind: m.audio ? "audio" : "image", load } } : {}) });
       }
     });
+    app.use(callRoutes(this.#calls, this.#secret, () => this.#link));
     app.use((_req, res) => res.sendStatus(404));
     app.use(((_err, _req, res, _next) => res.sendStatus(400)) as express.ErrorRequestHandler);
     return app;
   }
 
   /** A public https address for the hooks server. Cloudflare's quick link is free and needs no account. */
-  async #open(port: number, sms: boolean, whatsapp: boolean) {
-    const down = (note: string) => {
-      if (sms) this.#set("sms", { state: "down", note });
-      if (whatsapp) this.#set("whatsapp", { state: "down", note });
-    };
+  async #open(port: number, hooked: ("sms" | "whatsapp" | "call")[]) {
+    const [sms, whatsapp, call] = [hooked.includes("sms"), hooked.includes("whatsapp"), hooked.includes("call")];
+    const down = (note: string) => { for (const via of hooked) this.#set(via, { state: "down", note }); };
     const ready = async (link: string) => {
+      this.#link = link;
+      if (call) await this.#twilio(".json").then(() => this.#set("call", { state: "on", note: "" }), (error: Error & { status?: number }) =>
+        this.#set("call", { state: "down", note: error.status === 401 || error.status === 404 ? "The account SID or auth token was not accepted" : error.message }));
       if (whatsapp) {
         this.#set("whatsapp", { state: "on", note: "", ...(this.#env.WHATSAPP_NUMBER ? { url: "https://wa.me/" + this.#env.WHATSAPP_NUMBER.replace(/\D/g, "") } : {}) });
         console.log("WhatsApp callback URL: " + link + "/hooks/whatsapp");

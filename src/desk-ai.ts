@@ -30,7 +30,7 @@ export type Check = { id: string; caseId: string; question: string; english: str
 export type Brief = { at: number; gemini: { on: boolean; down: boolean; calls: number; model: string | null }; cases: Record<string, Reading>; order: string[]; suggestions: Suggestion[]; checks: Check[]; waiting: { caseId: string; reason: string }[] };
 
 const REACH_KM = 6, BESIDE_KM = 0.15;
-const CHANNEL = { telegram: "app", whatsapp: "whatsapp", sms: "sms", bluesky: "social", voice: "call" } as const;
+const CHANNEL = { telegram: "app", whatsapp: "whatsapp", sms: "sms", bluesky: "social", voice: "call", call: "call" } as const;
 const sum = (list: { seats: number }[]) => list.reduce((n, s) => n + s.seats, 0);
 export const freeSeats = (u: DeskUnit) => u.capacity - sum(u.stops) - sum(u.aboard);
 

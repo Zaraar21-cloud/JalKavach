@@ -1,0 +1,102 @@
+import { test, type TestContext } from "node:test";
+import { strict as assert } from "node:assert";
+import { randomBytes } from "node:crypto";
+import type { AiGateway } from "../src/ai/gateway.ts";
+import { Calls } from "../src/calls.ts";
+import { Channels } from "../src/channels.ts";
+import type { Intake, Need, Read } from "../src/intake.ts";
+import { operations } from "../src/operations.ts";
+import { listen } from "./helpers/app.ts";
+
+const blank: Read = { about: "rescue", transcript: "", language: "English", reply_in: "en", english: "Help", people: -1, depth: "unknown", priority: "urgent", place: "", area: "", same_rescue: true };
+const sid = () => "CA" + randomBytes(16).toString("hex"), me = "+919800000009";
+function desk(t: TestContext, ...answers: Partial<Read>[]) {
+  const ai = { generateJson: async (req: any) => req.schema.parse({ ...blank, ...answers.shift() }), embed: async () => [], stats: () => ({ live_calls: 0, failures: 0, last_model: null, degraded: false }) } as AiGateway;
+  const app = operations({ file: ":memory:", reader: ai, adminKey: "owner-passphrase-1", random: () => 0 });
+  t.after(() => app.locals.close());
+  return { app, intake: app.locals.intake as Intake, places: app.locals.places as string[] };
+}
+
+test("a call asks only for what is missing, and the report is on the desk before it ends", async (t) => {
+  const { app, intake, places } = desk(t, { people: 4 }, { place: "Chaderghat", people: 4 }, { place: "Chaderghat", people: 4, depth: "chest", priority: "critical" }, { place: "Chaderghat", people: 4, depth: "chest" });
+  const calls = new Calls(intake, true, places), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, Direction: "outbound-api", From: "+15005550006", To: me, ...extra }, "https://x.example/next");
+  assert.match(await say({}), /press 1.*2 दबाइए.*3 నొక్కండి/s);
+  const first = await say({ Digits: "1" });
+  assert.match(first, /Tell me where you are/);
+  assert.match(first, /hints="[^"]*Chaderghat/);
+  assert.match(await say({ SpeechResult: "we are four people on the roof" }), /Where are you\?/);
+  assert.match(await say({ SpeechResult: "charter ghat" }), /How deep is the water/);
+  const admin = await login(app);
+  let [c] = (await admin("desk")).cases;
+  assert.deepEqual([c.via, c.place, c.people, c.depth], ["call", "Chaderghat", 4, "unknown"], "saved before the call is over");
+  assert.match(await say({ SpeechResult: "up to the chest" }), /landmark are you closest to/);
+  const end = await say({ SpeechResult: "next to the mosque" });
+  assert.match(end, /The rescue desk has your report.*No real boat will come.*<Hangup\/>/s);
+  assert.ok(!/on the way|coming to you/.test(end));
+  const list = (await admin("desk")).cases;
+  [c] = list;
+  assert.deepEqual([list.length, c.depth, c.priority, c.phone], [1, "chest", "critical", me]);
+  assert.match(c.details, /next to the mosque/);
+});
+
+test("Telugu and Hindi callers are heard and answered in their language", async (t) => {
+  const { intake } = desk(t);
+  for (const [Digits, code, words] of [["2", "hi-IN", /बताइए/], ["3", "te-IN", /చెప్పండి/]] as const) {
+    const calls = new Calls(intake, false, []), CallSid = sid();
+    await calls.step({ CallSid, From: me }, "n");
+    const ask = await calls.step({ CallSid, From: me, Digits }, "n");
+    assert.match(ask, words);
+    assert.ok(ask.includes('language="' + code + '"') && ask.includes("Google." + code));
+  }
+});
+
+test("silence, a slow reading and an endless call all finish politely within Twilio's ten steps", async () => {
+  const fake = (needs: Exclude<Need, null>[], ms = 0) => ({ receive: () => new Promise<void>((r) => setTimeout(r, ms)), needs: () => needs });
+  const quiet = new Calls(fake(["again"]), false, []), a = { CallSid: sid(), From: me };
+  await quiet.step(a, "n");
+  await quiet.step(a, "n");
+  assert.match(await quiet.step(a, "n"), /I did not hear you/);
+  assert.match(await quiet.step(a, "n"), /Someone at the desk.*1 1 2.*<Hangup/s);
+
+  const slow = new Calls(fake(["people"], 60), false, [], 20), b = { CallSid: sid(), From: me };
+  await slow.step(b, "n");
+  await slow.step(b, "n");
+  assert.match(await slow.step({ ...b, SpeechResult: "help" }, "n"), /One moment.*<Redirect method="POST">n<\/Redirect>/s);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.match(await slow.step(b, "n"), /How many people/);
+
+  const endless = new Calls(fake(["place", "people", "depth"]), false, []), d = { CallSid: sid(), From: me };
+  let steps = 0, out = await endless.step(d, "n");
+  while (!out.includes("<Hangup/>")) { out = await endless.step({ ...d, SpeechResult: "hello" }, "n"); steps++; }
+  assert.ok(steps <= 9, String(steps));
+  assert.match(await endless.step({ CallSid: "junk" }, "n"), /^<\?xml.*<Response><Hangup\/><\/Response>$/);
+});
+
+test("the desk can ring only the number in .env, and the call address needs its secret", async (t) => {
+  const asked: { url: string; form?: URLSearchParams }[] = [];
+  const get = (async (url: string, init: any) => { asked.push({ url, form: init.body }); return Response.json({ sid: "CA1" }); }) as unknown as typeof fetch;
+  const channels = new Channels({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "hidden", TWILIO_NUMBER: "+1 500 555 0006", TWILIO_CALL_TO: "+91 98000 00009", PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" }, { receive: async () => {}, connect: () => {}, needs: () => [] }, get);
+  const log = console.log;
+  console.log = () => {};
+  channels.start();
+  t.after(() => channels.stop());
+  while (channels.list().find((l) => l.via === "call")!.state !== "on") await new Promise((r) => setTimeout(r, 5));
+  console.log = log;
+  await channels.ring();
+  const form = asked.at(-1)!.form!;
+  assert.deepEqual([form.get("To"), form.get("From")], [me, "+15005550006"]);
+  await assert.rejects(channels.ring(), /just started/);
+  const url = await listen(channels.hooks()), path = new URL(form.get("Url")!).pathname;
+  const post = (to: string) => fetch(url + to, { method: "POST", body: new URLSearchParams({ CallSid: sid(), From: me }) });
+  assert.equal((await post("/hooks/call/wrong")).status, 404);
+  const good = await post(path);
+  assert.match(good.headers.get("content-type")!, /text\/xml/);
+  assert.ok((await good.text()).includes("https://hooks.example" + path));
+});
+
+async function login(app: ReturnType<typeof operations>) {
+  const url = await listen(app), headers: Record<string, string> = { "x-session-id": randomBytes(24).toString("hex"), "Content-Type": "application/json" };
+  const ask = async (path: string, body?: object) => (await fetch(url + "/api/" + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) })).json();
+  headers.Authorization = "Bearer " + (await ask("login", { role: "admin", password: "owner-passphrase-1" })).token;
+  return ask;
+}

@@ -1,7 +1,7 @@
 // Reports that arrive from outside the app: Telegram, WhatsApp, SMS and Bluesky.
 import { h, icon } from "./dom.js";
 
-export const VIA = { telegram: ["Telegram", "telegram"], whatsapp: ["WhatsApp", "whatsapp"], sms: ["SMS", "sms"], bluesky: ["Bluesky", "bluesky"], voice: ["Spoken", "microphone"] };
+export const VIA = { telegram: ["Telegram", "telegram"], whatsapp: ["WhatsApp", "whatsapp"], sms: ["SMS", "sms"], bluesky: ["Bluesky", "bluesky"], voice: ["Spoken", "microphone"], call: ["Phone call", "call"] };
 const KIND = { voice: ["microphone", "Voice note"], photo: ["image", "Photo"], pin: ["pin", "Location"] };
 const STATE = { reading: ["Gemini is reading", "reading"], map: ["On the map", "good"], where: ["Needs a place", "ask"], check: ["Needs a person", "ask"], other: ["Set aside", "quiet"] };
 const LINK = { on: "Connected", wait: "Connecting", down: "Not working", off: "Not set up" };
@@ -33,6 +33,14 @@ export function messagesPage({ list, links, only, setOnly, place, hide, openCase
   ];
 }
 
+async function ring(api, notify) {
+  try {
+    await api.request("call", {});
+    document.getElementById("pair-devices")?.close();
+    notify("Your phone will ring in a moment.");
+  } catch (e) { notify(e.message); }
+}
+
 /** Scan a code to message the desk. Shown on the laptop so that anyone in the room can try it. */
 export async function connectDialog(api, notify) {
   let links;
@@ -45,7 +53,7 @@ export async function connectDialog(api, notify) {
     codes.length > 0 && div("pair-grid" + (codes.length === 1 ? " single" : ""), codes.map((l) => h("section", {}, h("h3", {}, VIA[l.via][0]),
       h("img", { src: l.qr, alt: "QR code for " + VIA[l.via][0], width: 198, height: 198 }),
       h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:)/, "")), h("small", {}, LINK[l.state])))),
-    h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
+    h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), l.via === "call" && l.state === "on" ? button("Call my phone", "call", () => ring(api, notify), "soft") : h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
   document.body.append(box);
   box.addEventListener("close", () => box.remove());
   box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
