@@ -241,9 +241,14 @@ export class Channels {
       const word = e.SMS_KEYWORD?.trim() || "FLOOD";
       const from = (m.data?.payload.sender ?? m.data?.payload.phoneNumber ?? "").replace(/[\s()-]/g, "");
       // Banks, shops and login codes come from names and short numbers. They are dropped unread.
-      if (!m.success || !/^\+?\d{10,15}$/.test(from) || /\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return;
+      // The log says why a text was dropped, never who sent it or what it said.
+      const drop = (why: string) => console.log("SMS dropped: " + why), own = e.SMS_NUMBER?.replace(/\D/g, "").slice(-10);
+      if (!m.success) return drop("not a text message");
+      if (!/^\+?\d{10,15}$/.test(from)) return drop("sent by a company or short number");
+      if (own && from.endsWith(own)) return drop("sent by this phone itself"); // or our own reply would come back as a new message
+      if (/\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return drop("a login code");
       const body = m.data.payload.message.trim(), called = word.toLowerCase() === "off" || body.toLowerCase().startsWith(word.toLowerCase());
-      if (!called && !this.#intake.talking?.("sms", from)) return;
+      if (!called && !this.#intake.talking?.("sms", from)) return drop("does not start with " + word);
       const said = called && word.toLowerCase() !== "off" ? body.slice(word.length).replace(/^[\s:,.-]+/, "") : body;
       const at = Date.parse(m.data.payload.receivedAt ?? "");
       void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: said || "hello", ...(at ? { at } : {}) });

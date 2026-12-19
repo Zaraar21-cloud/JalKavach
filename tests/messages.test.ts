@@ -203,7 +203,7 @@ test("public replies never repeat a place or a rescue", () => {
 test("webhooks refuse unsigned calls, and bank and login texts are dropped unread", async (t) => {
   const got: Incoming[] = [], calls: { url: string; body: any }[] = [];
   const fake = (async (url: string, init: any) => { calls.push({ url, body: init.body && JSON.parse(init.body) }); return Response.json(init.method === "POST" ? { id: "hook-1" } : []); }) as unknown as typeof fetch;
-  const channels = new Channels({ SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", WHATSAPP_APP_SECRET: "app", WHATSAPP_VERIFY: "check-me", WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "1", PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" },
+  const channels = new Channels({ SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", SMS_NUMBER: "+91 98000 00077", WHATSAPP_APP_SECRET: "app", WHATSAPP_VERIFY: "check-me", WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "1", PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" },
     { receive: async (m) => void got.push(m), connect: () => {}, talking: () => talking }, fake);
   channels.start();
   t.after(() => channels.stop());
@@ -217,7 +217,8 @@ test("webhooks refuse unsigned calls, and bank and login texts are dropped unrea
   assert.equal(await post(path, sms("+919800000003", "Your OTP is 1234")), 204);
   assert.equal(got.length, 0);
   assert.equal(await post(path, sms("+919800000002", "Are you coming for lunch?")), 204);
-  assert.equal(got.length, 0, "a private text is never used");
+  assert.equal(await post(path, sms("09800000077", "FLOOD our own reply coming back")), 204);
+  assert.equal(got.length, 0, "a private text is never used, and the phone never answers itself");
   assert.equal(await post(path, sms("+91 98000 00002", "flood: help at golnaka")), 204);
   assert.deepEqual([got[0].via, got[0].from, got[0].text], ["sms", "+919800000002", "help at golnaka"]);
   talking = true;
