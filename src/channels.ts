@@ -10,7 +10,7 @@ import type { Incoming, Intake, Via } from "./intake.ts";
 import type { Speak } from "./speech.ts";
 import { openLink } from "./tunnel.ts";
 
-export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string };
+export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string; hook?: string };
 type Env = Record<string, string | undefined>;
 type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs" | "missed" | "talking">>;
 type Get = typeof fetch;
@@ -53,7 +53,7 @@ export class Channels {
   #server?: Server;
   #tunnel?: () => void;
   #speak: Speak | null;
-  #secret = randomBytes(24).toString("hex"); // part of the SMS address, new on every start
+  #secret: string; // part of every address, so that only the service that was given it can post
   #smsHook = "";
   #link = ""; // the public address of the hooks server while it is open
   #calls: Calls;
@@ -63,6 +63,9 @@ export class Channels {
     this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [], missed: (via, id, from) => intake.missed?.(via, id, from) }, about.demo);
     this.#speak = speak;
     this.#env = env;
+    // Twilio keeps the address for incoming calls, so this part must survive a restart. It comes from a key only we hold.
+    const key = env.TWILIO_AUTH_TOKEN || env.SMS_GATE_PASSWORD || env.WHATSAPP_APP_SECRET;
+    this.#secret = key ? hmac(key.trim(), "jalkavach hooks").slice(0, 48) : randomBytes(24).toString("hex");
     this.#intake = intake;
     this.#get = get;
     const off = (via: Via, note: string): Link => ({ via, state: "off", note });
@@ -313,7 +316,7 @@ export class Channels {
     const down = (note: string) => { for (const via of hooked) this.#set(via, { state: "down", note }); };
     const ready = async (link: string) => {
       this.#link = link;
-      if (call) await this.#twilio(".json").then(() => this.#set("call", { state: "on", note: "" }), (error: Error & { status?: number }) =>
+      if (call) await this.#twilio(".json").then(() => this.#set("call", { state: "on", note: "", url: "tel:" + this.#env.TWILIO_NUMBER!.replace(/[^+\d]/g, ""), hook: link + "/hooks/call/" + this.#secret }), (error: Error & { status?: number }) =>
         this.#set("call", { state: "down", note: error.status === 401 || error.status === 404 ? "The account SID or auth token was not accepted" : error.message }));
       if (whatsapp) {
         this.#set("whatsapp", { state: "on", note: "", ...(this.#env.WHATSAPP_NUMBER ? { url: "https://wa.me/" + this.#env.WHATSAPP_NUMBER.replace(/\D/g, "") } : {}) });

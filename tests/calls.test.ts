@@ -94,6 +94,10 @@ test("the desk can ring only the number in .env, and the call address needs its 
   assert.deepEqual([...form.keys()].sort(), ["From", "To", "Url"], "a trial account accepts nothing else");
   await assert.rejects(channels.ring(), /just started/);
   const url = await listen(channels.hooks()), path = new URL(form.get("Url")!).pathname;
+  const again = new Channels({ TWILIO_AUTH_TOKEN: "hidden" }, { receive: async () => {}, connect: () => {} }), link = channels.list().find((l) => l.via === "call")!;
+  assert.deepEqual([link.url, link.hook], ["tel:+15005550006", "https://hooks.example" + path]);
+  assert.ok(!path.includes("hidden"));
+  assert.equal((await fetch((await listen(again.hooks())) + path, { method: "POST", body: new URLSearchParams({ CallSid: sid(), From: me }) })).status, 200, "the address Twilio keeps still works after a restart");
   const post = (to: string) => fetch(url + to, { method: "POST", body: new URLSearchParams({ CallSid: sid(), From: me }) });
   assert.equal((await post("/hooks/call/wrong")).status, 404);
   const good = await post(path);

@@ -47,14 +47,18 @@ export async function connectDialog(api, notify) {
   let links;
   try { links = await api.request("channels"); } catch (e) { return notify(e.message); }
   if (!api.token || document.getElementById("pair-devices")) return;
-  const codes = links.filter((l) => l.qr), rest = links.filter((l) => !l.qr);
+  const codes = links.filter((l) => l.qr), rest = links.filter((l) => !l.qr), line = links.find((l) => l.hook);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(line.hook); notify("Copied. Paste it in Twilio under Inbound."); } catch { notify("Copying is blocked in this browser."); }
+  };
   const box = h("dialog", { id: "pair-devices", "aria-labelledby": "pair-title" },
     div("row", h("h2", { id: "pair-title" }, "Send a message"), h("button", { type: "button", class: "link", "aria-label": "Close", onclick: () => box.close() }, icon("close"))),
     codes.length > 0 && h("p", {}, "Scan, then say where you are, how many people and how deep the water is."),
     codes.length > 0 && div("pair-grid" + (codes.length === 1 ? " single" : ""), codes.map((l) => h("section", {}, h("h3", {}, VIA[l.via][0]),
       h("img", { src: l.qr, alt: "QR code for " + VIA[l.via][0], width: 198, height: 198 }),
-      h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:)|\?.*$/g, "")), h("small", {}, l.via === "sms" && l.url.includes("body=") ? "Start with " + decodeURIComponent(l.url.split("body=")[1]).trim() : LINK[l.state])))),
-    h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), l.via === "call" && l.state === "on" ? button("Call my phone", "call", () => ring(api, notify), "soft") : h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
+      h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:|tel:)|\?.*$/g, "")), h("small", {}, l.via === "sms" && l.url.includes("body=") ? "Start with " + decodeURIComponent(l.url.split("body=")[1]).trim() : l.via === "call" ? "Verified phones only" : LINK[l.state])))),
+    line && div("pair", button("Call my phone", "call", () => ring(api, notify), "soft"), button("Copy call address", "copy", copy, "soft")),
+    h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
   document.body.append(box);
   box.addEventListener("close", () => box.remove());
   box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
