@@ -66,6 +66,7 @@ export class Demo {
     return Math.round(GAP_MS.min + this.#random() * (GAP_MS.max - GAP_MS.min));
   }
 
+  releaseRoute(id: string) { this.#legs.delete(id); }
   tick(now: number, seconds = TICK / 1000) {
     const { reports } = this.#city.demo;
     if (this.nextAt !== null && now >= this.nextAt) {

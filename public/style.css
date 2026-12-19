@@ -1,4 +1,5 @@
 @import url("/emergencies.css");
+@import url("/dashboard.css");
 @font-face {
   font-family: Archivo;
   src: url(/fonts/archivo.woff2) format("woff2");

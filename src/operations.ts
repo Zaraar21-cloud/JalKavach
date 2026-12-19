@@ -85,7 +85,7 @@ export type Case = Omit<z.infer<typeof report>, "via" | "city"> & {
   approx?: boolean; // the point is an area, not a spot
   atLeast?: boolean; // the sender has not said how many people
 };
-type Stop = { caseId: string; seats: number; via?: Point[] };
+type Stop = { caseId: string; seats: number; departed?: boolean; via?: Point[] };
 type Unit = Omit<z.infer<typeof unit>, "password"> & {
   id: string;
   auth: string;
@@ -169,8 +169,13 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     addPlaces(state, home.places);
   }
   if (showcase) {
-    // Keep a manual boat ready even if the operator joins before the laptop.
-    state.units.push({ id: id(), city: home.id, demo: true, operator: true, name: PHONE_BOAT,
+    // Operators can join before the control room starts the scenario.
+    for (const { lat, lng, ...boat } of home.demo.fleet.filter(x => x.kind === "boat")) {
+      state.units.push({ ...boat, city: home.id, id: id(), demo: true, auth: hash(id()),
+        point: { lat, lng }, measured: Date.now(), source: "manual", stops: [], aboard: [],
+        trail: [], paused: false, arrived: false });
+    }
+    state.units.push({ id: id(), city: home.id, demo: true, name: PHONE_BOAT,
       kind: "boat", capacity: 8, auth: hash(BOAT_CODE), point: { ...PHONE_START },
       measured: Date.now(), source: "manual", stops: [], aboard: [], trail: [], paused: false, arrived: false });
     first!.auth = hash(DESK_CODE);
@@ -181,7 +186,11 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   const desk = new Desk(options.ai ?? null, cacheOnlyGateway());
   const sessions = new Map<string, Role>();
   let lastDeskRead = 0;
-  let lastOperatorRead = 0;
+  // In rehearsal only, a live operator session owns the boat until logout or inactivity.
+  const manual = (u: Pick<Unit, "id">) => !!showcase && [...sessions.values()].some(s =>
+    s.role === "operator" && s.unitId === u.id && s.until > Date.now());
+  const boats = () => state.units.filter(u => u.demo && u.kind === "boat" && u.city === home.id);
+  const lease = 120_000;
   const limits = new Map<string, { count: number; expires: number }>();
   const app = express();
   app.disable("x-powered-by");
@@ -264,6 +273,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     for (const [k, s] of sessions) if (s.until <= now) sessions.delete(k);
     for (const [k, s] of limits) if (s.expires <= now) limits.delete(k);
     const role = sessions.get(token);
+    if (showcase && role?.role === "operator") role.until = now + lease;
     if (role) res.locals.staff = role;
     res.locals.token = token;
     if (req.method === "POST") {
@@ -309,7 +319,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     desk.touch(city, (): DeskInput => ({
       now: Date.now(),
       cases: state.cases.filter((c) => c.city === city && (!c.closed || c.same)),
-      units: state.units.filter((u) => u.city === city).map((u) => u.operator ? { ...u, paused: true } : u),
+      units: state.units.filter((u) => u.city === city),
       relief: state.landmarks.filter((l) => l.city === city && l.kind === "relief"),
       localities: city === home.id ? home.localities : [{ id: city, ...state.cities.find((c) => c.id === city)!.center, name: state.cities.find((c) => c.id === city)!.name, aliases: [] }],
     }));
@@ -356,7 +366,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   };
   const demo = new Demo(
     {
-      units: () => state.units.filter((u) => u.demo && !u.operator && !u.paused),
+      units: () => state.units.filter((u) => u.demo && !manual(u) && !u.paused),
       target: (caseId) => state.cases.find((c) => c.id === caseId && !c.closed)?.point ?? null,
       relief: (unitId) => {
         const u = state.units.find((u) => u.id === unitId)!;
@@ -408,13 +418,15 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const c = d.cases.find((c) => c.id === ride.caseId);
           if (c) c.picked -= ride.seats;
         }
-        d.units = d.units.filter((u) => !u.demo || u.operator);
-        for (const u of d.units.filter((u) => u.operator)) {
+        d.units = d.units.filter((u) => !u.demo || (showcase && u.kind === "boat"));
+        for (const u of d.units.filter((u) => showcase && u.demo && u.kind === "boat")) {
           u.aboard = [];
           u.stops = [];
           u.arrived = u.paused = false;
           u.trail = [];
-          u.point = { ...PHONE_START };
+          const start = home.demo.fleet.find(b => b.name === u.name) ?? PHONE_START;
+          u.point = { lat: start.lat, lng: start.lng };
+          delete u.way;
           u.source = "manual";
           u.measured = Date.now();
           delete u.reliefId;
@@ -441,7 +453,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         // The administrator opens an existing rescue. Only seeded records can
         // be part of the opening scene, never a request submitted on a phone.
         const c = state.cases.find((c) => c.demo && c.event === home.demo.reports[0].event);
-        const u = state.units.find((u) => u.demo && !u.operator && u.name === home.demo.fleet[0].name);
+        const u = state.units.find((u) => u.demo && !manual(u) && u.name === home.demo.fleet[0].name);
         if (u && c) change("Administrator · opening scene", home.id, (d) =>
           act(d, d.units.find((x) => x.id === u.id)!, { action: "assign", caseId: c.id, seats: Math.min(c.people, u.capacity), first: true }), true);
       }
@@ -455,6 +467,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
 
   api.get("/access", (req, res) =>
     res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin || state.cities.some((c) => c.auth)), cities: openCities(),
+      ...(showcase ? { boats: boats().map(u => ({ name: u.name, manual: manual(u) })) } : {}),
       ...(showcase && localHost(req) ? { quickCode: DESK_CODE } : {}) }),
   );
   api.get("/pair", (_req, res) => {
@@ -528,6 +541,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.json({ ok: true });
   });
   api.post("/login", (req, res) => {
+    const demoEntry = showcase && req.body?.role === "operator" && req.body.password === undefined;
     const b = z
       .strictObject({
         role: z.enum(["super", "admin", "operator"]),
@@ -536,9 +550,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         city: name.optional(),
         setup: z.boolean().optional(),
       })
-      .parse(req.body);
+      .parse(demoEntry ? { ...req.body, password: BOAT_CODE } : req.body);
     if (showcase) {
-      check(!b.setup && (!b.city || b.city === home.id) && (b.role === "operator" ? b.name === PHONE_BOAT : b.role === "admin" && localHost(req)),
+      check(!b.setup && (!b.city || b.city === home.id) && (b.role === "operator" ? (demoEntry || b.name === PHONE_BOAT) : b.role === "admin" && localHost(req)),
         "Open the Hyderabad control room on the host laptop.", 403);
     }
     const city = state.cities.find((c) => c.id === b.city) ?? state.cities[0];
@@ -553,14 +567,19 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     // The owner's passphrase opens every city. A city passphrase opens only its own desk.
     const top = envAdmin || state.admin;
     const saved = b.role === "operator" ? [u?.auth] : b.role === "super" ? [top] : [city.auth, top];
-    check(saved.some((s) => s && matches(b.password, s)), showcase ? "Check the four-digit code." : "Check the name and passphrase.", 401);
+    check(demoEntry || saved.some((s) => s && matches(b.password, s)), showcase ? "Check the four-digit code." : "Check the name and passphrase.", 401);
+    if (showcase && b.role === "operator") {
+      check(u && boats().includes(u), "Choose a boat from this fleet.", 403);
+      check(!manual(u), "Another operator is controlling this boat. Choose another boat.");
+      demo.releaseRoute(u.id);
+      delete u.way;
+    }
     if (showcase && b.role === "admin" && !state.demo) setDemo("start");
     const token = id() + id();
-    sessions.set(digest("Bearer " + token), { role: b.role, city: u?.city ?? city.id, unitId: u?.id, until: Date.now() + 8 * 3600000 });
+    sessions.set(digest("Bearer " + token), { role: b.role, city: u?.city ?? city.id, unitId: u?.id, until: Date.now() + (showcase && u ? lease : 8 * 3600000) });
     res.json({ token });
   });
   api.post("/logout", (_req, res) => {
-    if (res.locals.staff?.role === "operator") lastOperatorRead = 0;
     sessions.delete(res.locals.token);
     res.json({ ok: true });
   });
@@ -584,7 +603,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const { owner, thread, ...own } = c;
           const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
           const to = state.landmarks.find((l) => l.id === unit?.reliefId);
-          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), ...(c.point ? { crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
+          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, enRoute: !!unit.stops[0]?.departed && unit.stops[0].caseId === c.id, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), ...(c.point ? { crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
         })
         .reverse(),
     );
@@ -682,23 +701,25 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   api.get("/desk", (_req, res) => {
     const who = staff(res);
     if (who.role === "admin") lastDeskRead = Date.now();
-    if (who.role === "operator") lastOperatorRead = Date.now();
     const units = state.units
       .filter((u) => u.city === who.city && (who.role === "admin" || u.id === who.unitId))
-      .map(({ auth, ...u }) => u);
+      .map(({ auth, ...u }) => ({ ...u, ...(showcase && manual(u) ? { operator: true } : {}) }));
     const visible = new Set(units.flatMap((u) => [...u.stops, ...u.aboard].map((p) => p.caseId)));
     const cases = state.cases
       .filter((c) => c.city === who.city && (who.role === "admin" || visible.has(c.id)))
       .sort((a, b) => priority[a.priority] - priority[b.priority] || a.created - b.created)
       .map((c) => {
         const { owner, thread, ...safe } = c;
-        return { ...safe, assigned: sum(assigned(state, c)) };
+        const responding = units.filter(u => u.stops[0]?.caseId === c.id);
+        return { ...safe, assigned: sum(assigned(state, c)),
+          ...(responding.some(u => u.arrived) ? { arrived: true } : {}),
+          ...(responding.some(u => u.stops[0]?.departed) ? { enRoute: true } : {}) };
       });
     const { auth, ready, ...city } = state.cities.find((c) => c.id === who.city)!;
     const admin = who.role === "admin";
     res.json({
       role: who.role,
-      ...(admin && showcase ? { operatorOnline: Date.now() - lastOperatorRead < 10000 } : {}),
+      ...(admin && showcase ? { operatorOnline: boats().some(manual) } : {}),
       city,
       units,
       cases,
@@ -851,7 +872,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       reliefId: name.optional(),
     }),
     z.strictObject({ action: z.literal("relief"), reliefId: name }),
-    z.strictObject({ action: z.enum(["next", "remove", "arrive"]), caseId: name }),
+    z.strictObject({ action: z.enum(["next", "remove", "depart", "arrive"]), caseId: name }),
     z.strictObject({
       action: z.literal("route"),
       caseId: name,
@@ -888,7 +909,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     change(admin ? "Administrator" : (state.units.find((u) => u.id === who.unitId)?.name ?? "Operator"), who.city, (d) => {
       const u = d.units.find((u) => u.id === req.params.id && u.city === who.city);
       check(u, "Crew unavailable.", 404);
-      if (admin && u.operator && ["arrive", "pickup", "land"].includes(b.action))
+      if (admin && b.action === "depart") throw new Problem(403, "Only the assigned operator can confirm departure.");
+      if (admin && manual(u) && ["arrive", "pickup", "land"].includes(b.action))
         throw new Problem(403, "Confirm the pickup or landing on the operator phone.");
       return act(d, u, b);
     });
@@ -925,13 +947,13 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         const label = u.name + " · " + c.place + " · " + c.id.slice(0, 6);
         if (b.action === "assign") {
           check(b.updated === undefined || b.updated === c.updated, "Report changed. Review the current request.");
-          if (showcase) check(!!u.operator === !!c.device, "Boat 7 handles phone requests. Automated crews handle the scenario.");
           check(c.point, "Set the location of this report before sending a crew.");
           check(!u.paused && !stop, "This crew is unavailable or already assigned here.");
           check(b.seats <= u.capacity - sum(u.aboard) - sum(u.stops), "Not enough free seats.");
           check(b.seats <= c.people - c.picked - sum(assigned(d, c)), "Fewer people now need a place.");
           const next = { caseId: c.id, seats: b.seats };
           if (b.first) {
+            if (u.stops[0]) delete u.stops[0].departed;
             u.stops.unshift(next);
             u.arrived = false;
           } else u.stops.push(next);
@@ -951,7 +973,10 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         } else {
           check(stop, "Stop changed. Check the current route.");
           if (b.action === "next" || b.action === "remove") {
-            if (b.action === "next" || u.stops[0] === stop) u.arrived = false;
+            if (b.action === "next" || u.stops[0] === stop) {
+              if (u.stops[0]) delete u.stops[0].departed;
+              u.arrived = false;
+            }
             u.stops = u.stops.filter((p) => p !== stop);
             if (b.action === "next") u.stops.unshift(stop);
           } else if (b.action === "route") {
@@ -969,7 +994,12 @@ export function operations(options: { file: string; adminKey?: string; localSetu
               );
               stop.via.shift();
             }
+            if (b.action === "depart") {
+              check(!u.arrived && !stop.departed && c.point, "Check your current pickup before departing.");
+              stop.departed = true;
+            }
             if (b.action === "arrive") {
+              delete stop.departed;
               check(!u.arrived, "Already at this stop.");
               u.arrived = true;
               stop.via = [];
@@ -998,6 +1028,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           route: "Updated route",
           passed: "Passed waypoint",
           remove: "Removed stop",
+          depart: "En route",
           arrive: "Arrived",
           pickup: "Picked up",
           land: "Landed",

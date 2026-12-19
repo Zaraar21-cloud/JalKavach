@@ -95,6 +95,46 @@ test("phone access never offers the host shortcut and the pairing codes only lin
   assert.equal((await admin("desk")).demo.on, false);
 });
 
+test("all seven boats transfer between automatic and exclusive human control", async t => {
+  const app = operations({ file: ":memory:", showcase: { phoneOrigin: null } });
+  t.after(() => app.locals.close());
+  const url = await listen(app), admin = client(url), operator = client(url);
+  const names = (await operator("access")).boats.map((u: any) => u.name);
+  assert.deepEqual(names, Array.from({length: 7}, (_, i) => "Boat " + (i + 1)));
+  await admin("login", { role: "admin", password: "4826" });
+  await operator("login", { role: "operator", name: "Team 1" }, 403);
+  for (const name of names) {
+    const login = { role: "operator", name };
+    await operator("login", login);
+    if (name === "Boat 1") await client(url)("login", login, 409);
+    const u = (await operator("desk")).units[0];
+    assert.ok(u.operator && u.name === name);
+    app.locals.demo().tick(Date.now(), 1);
+    assert.deepEqual((await operator("desk")).units[0].point, u.point);
+    await operator("logout", {});
+    assert.ok(!(await admin("desk")).units.find((x: any) => x.name === name).operator);
+  }
+});
+
+test("Boat 7 accepts a scenario pickup and stays under operator control", async (t) => {
+  const app = operations({ file: ":memory:", showcase: { phoneOrigin: null } });
+  t.after(() => app.locals.close());
+  const url = await listen(app), admin = client(url), boat = client(url);
+  await boat("login", { role: "operator", name: "Boat 7" });
+  await admin("login", { role: "admin", city: "hyderabad", password: "4826" });
+  const d = await admin("desk");
+  const c = d.cases.find((x: any) => !x.device && x.point && !x.closed && x.people > x.assigned + x.picked);
+  const path = "units/" + (await boat("desk")).units[0].id + "/action";
+  await admin(path, { action: "assign", caseId: c.id, seats: 1, first: true, updated: c.updated });
+  await boat(path, { action: "depart", caseId: c.id });
+  app.locals.demo().tick(Date.now(), 10000);
+  const after = await boat("desk");
+  assert.equal(after.units[0].stops[0].caseId, c.id);
+  assert.equal(after.units[0].arrived, false);
+  assert.equal(after.cases[0].enRoute, true);
+  await boat(path, { action: "arrive", caseId: c.id });
+});
+
 test("a phone report stays with the human operator through assignment, boarding and landing", async (t) => {
   const app = operations({ file: ":memory:", showcase: { phoneOrigin: null } });
   t.after(() => app.locals.close());
@@ -108,7 +148,10 @@ test("a phone report stays with the human operator through assignment, boarding 
   assert.equal((await boat("desk")).cases.length, 0);
   const path = "units/" + operator.id + "/action";
   const assign = { action: "assign", caseId: c.id, seats: 4, first: true, updated: c.updated };
-  await admin("units/" + d.units.find((u: any) => !u.operator).id + "/action", assign, 409);
+  const other = "units/" + d.units.find((u: any) => !u.operator && u.kind === "boat" && !u.stops.length && u.capacity >= 4).id + "/action";
+  await admin(other, assign);
+  await admin(other, { action: "remove", caseId: c.id });
+  assign.updated = (await admin("desk")).cases.find((x: any) => x.id === c.id).updated;
   await admin(path, assign);
   await admin(path, assign, 409);
   await admin(path, { action: "arrive", caseId: c.id }, 403);

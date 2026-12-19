@@ -253,11 +253,12 @@ export async function createMap(box, on) {
     if (!list.length) return focus(city.center, cityZoom());
     const lng = list.map((p) => p.lng),
       lat = list.map((p) => p.lat),
-      [a, b, d, e] = [Math.min(...lng), Math.max(...lng), Math.min(...lat), Math.max(...lat)];
+      [a, b, d, e] = [Math.min(...lng), Math.max(...lng), Math.min(...lat), Math.max(...lat)],
+      edge = box.closest(".dash") ? 85 : 170; // the dashboard map is short, so it spares less height
     const z = Math.min(
       15.4,
       Math.log2((Math.max(64, box.clientWidth - 150) * 360) / (512 * (b - a || 0.0001))),
-      Math.log2((Math.max(64, box.clientHeight - 170) * 340) / (512 * (e - d || 0.0001))),
+      Math.log2((Math.max(64, box.clientHeight - edge) * 340) / (512 * (e - d || 0.0001))),
     );
     focus({ lng: (a + b) / 2, lat: (d + e) / 2 }, Math.max(3, z));
   }
