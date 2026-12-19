@@ -219,7 +219,8 @@ export class Channels {
     if (this.#links.call.state !== "on") throw Error(this.#links.call.note || "Calls are not ready.");
     if (Date.now() - this.#rang < 20_000) throw Error("A call was just started. Wait a moment.");
     this.#rang = Date.now();
-    await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret, Method: "POST" });
+    // A trial account refuses every other setting, even the default request method.
+    await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
   }
 
   /** The only routes a public link can reach. Every request must prove where it came from. */

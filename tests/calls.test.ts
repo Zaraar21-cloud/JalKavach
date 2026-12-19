@@ -86,6 +86,7 @@ test("the desk can ring only the number in .env, and the call address needs its 
   await channels.ring();
   const form = asked.at(-1)!.form!;
   assert.deepEqual([form.get("To"), form.get("From")], [me, "+15005550006"]);
+  assert.deepEqual([...form.keys()].sort(), ["From", "To", "Url"], "a trial account accepts nothing else");
   await assert.rejects(channels.ring(), /just started/);
   const url = await listen(channels.hooks()), path = new URL(form.get("Url")!).pathname;
   const post = (to: string) => fetch(url + to, { method: "POST", body: new URLSearchParams({ CallSid: sid(), From: me }) });
