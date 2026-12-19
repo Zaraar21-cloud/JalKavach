@@ -132,7 +132,7 @@ function liveSdk(): GeminiSdk {
   };
 }
 
-export function createLiveGateway(): AiGateway {
+export function createLiveGateway(maxCallsPerMinute = CONFIG.MAX_CALLS_PER_MIN): AiGateway {
   return createGeminiGateway({ sdk: liveSdk(), models: CONFIG.MODELS, embedModel: CONFIG.EMBED_MODEL,
-    embedDims: CONFIG.EMBED_DIMS, maxCallsPerMinute: CONFIG.MAX_CALLS_PER_MIN });
+    embedDims: CONFIG.EMBED_DIMS, maxCallsPerMinute });
 }

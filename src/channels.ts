@@ -1,0 +1,264 @@
+// Connects the outside message services to the inbox. Each one starts only when its keys are in .env.
+// Telegram and Bluesky are asked for new messages. WhatsApp and SMS call a small separate web server
+// that serves nothing else, so a public link to it never reaches the desk.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Server } from "node:http";
+import express from "express";
+import { z } from "zod";
+import type { Incoming, Intake, Via } from "./intake.ts";
+import type { Speak } from "./speech.ts";
+import { openLink } from "./tunnel.ts";
+
+export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string };
+type Env = Record<string, string | undefined>;
+type Get = typeof fetch;
+const MAX_MEDIA = 8_000_000;
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+const hmac = (key: string, text: string | Buffer) => createHmac("sha256", key).update(text).digest("hex");
+
+export class Channels {
+  #env: Env;
+  #intake: Pick<Intake, "receive" | "connect">;
+  #get: Get;
+  #links: Record<Via, Link>;
+  #stopped = false;
+  #abort = new AbortController();
+  #server?: Server;
+  #tunnel?: () => void;
+  #speak: Speak | null;
+  #secret = randomBytes(24).toString("hex"); // part of the SMS address, new on every start
+  #smsHook = "";
+
+  constructor(env: Env, intake: Pick<Intake, "receive" | "connect">, get: Get = fetch, speak: Speak | null = null) {
+    this.#speak = speak;
+    this.#env = env;
+    this.#intake = intake;
+    this.#get = get;
+    const off = (via: Via, note: string): Link => ({ via, state: "off", note });
+    this.#links = {
+      telegram: off("telegram", "Add TELEGRAM_BOT_TOKEN"),
+      whatsapp: off("whatsapp", "Add the WhatsApp keys"),
+      sms: off("sms", "Add SMS_GATE_USER and SMS_GATE_PASSWORD"),
+      bluesky: off("bluesky", "Add BLUESKY_HANDLE and BLUESKY_APP_PASSWORD"),
+    };
+  }
+  list(): Link[] {
+    return Object.values(this.#links);
+  }
+  #set(via: Via, change: Partial<Link>) {
+    const was = this.#links[via].state;
+    Object.assign(this.#links[via], change);
+    if (change.state && change.state !== was) console.log(via + ": " + change.state + (this.#links[via].note ? ", " + this.#links[via].note : ""));
+  }
+
+  start() {
+    const e = this.#env;
+    if (e.TELEGRAM_BOT_TOKEN) void this.#telegram(e.TELEGRAM_BOT_TOKEN.trim());
+    if (e.BLUESKY_HANDLE && e.BLUESKY_APP_PASSWORD) void this.#bluesky(e.BLUESKY_HANDLE.trim().replace(/^@/, ""), e.BLUESKY_APP_PASSWORD.trim());
+    const sms = !!(e.SMS_GATE_USER && e.SMS_GATE_PASSWORD), whatsapp = !!(e.WHATSAPP_TOKEN && e.WHATSAPP_PHONE_ID && e.WHATSAPP_APP_SECRET && e.WHATSAPP_VERIFY);
+    if (!sms && !whatsapp) return;
+    for (const via of [sms && "sms", whatsapp && "whatsapp"] as const) if (via) this.#set(via, { state: "wait", note: "Opening the public link" });
+    if (sms) this.#intake.connect("sms", (to, text) => this.#sms("messages", { textMessage: { text }, phoneNumbers: [to] }).then(() => {}));
+    if (whatsapp) this.#intake.connect("whatsapp", (to, text, ask) => this.#whatsappSend(to, text, ask));
+    const port = Number(e.HOOK_PORT || 3100);
+    this.#server = this.hooks().listen(port, "127.0.0.1", () => void this.#open(port, sms, whatsapp));
+    this.#server.on("error", () => { for (const via of ["sms", "whatsapp"] as const) if (this.#links[via].state !== "off") this.#set(via, { state: "down", note: "Port " + port + " is in use" }); });
+  }
+  async stop() {
+    this.#stopped = true;
+    if (this.#smsHook) await this.#sms("webhooks/" + encodeURIComponent(this.#smsHook), undefined, "DELETE").catch(() => {});
+    this.#abort.abort();
+    this.#server?.close();
+    this.#tunnel?.();
+  }
+
+  /** JSON over HTTPS. Errors never carry the address, because a Telegram address holds the token. */
+  async #json(what: string, url: string, init: RequestInit = {}, ms = 20_000): Promise<any> {
+    let res: Response;
+    try {
+      res = await this.#get(url, { ...init, signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(ms)]) });
+    } catch {
+      throw Error(what + ": no connection");
+    }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(Error(what + ": " + res.status + " " + String(body?.description ?? body?.error?.message ?? body?.message ?? "").slice(0, 160)), { status: res.status, code: body?.error });
+    return body;
+  }
+  async #file(what: string, url: string, headers: Record<string, string> = {}): Promise<string> {
+    const res = await this.#get(url, { headers, signal: AbortSignal.any([this.#abort.signal, AbortSignal.timeout(20_000)]) }).catch(() => null);
+    if (!res?.ok || Number(res.headers.get("content-length") ?? 0) > MAX_MEDIA) throw Error(what + ": the file is not available");
+    const data = Buffer.from(await res.arrayBuffer());
+    if (data.length > MAX_MEDIA) throw Error(what + ": the file is too large");
+    return data.toString("base64");
+  }
+  /** Keeps asking until the server stops. A failure slows it down, then it recovers by itself. */
+  async #loop(via: Via, every: number, once: () => Promise<void>) {
+    let failed = 0;
+    while (!this.#stopped) {
+      try {
+        await once();
+        failed = 0;
+        this.#set(via, { state: "on", note: "" });
+        if (every) await wait(every);
+      } catch (error) {
+        if (this.#stopped) return;
+        const e = error as Error & { status?: number };
+        this.#set(via, { state: "down", note: e.status === 409 ? "Another copy of JalKavach is using this account" : e.status === 401 ? "The key was not accepted" : e.message });
+        await wait(Math.min(60_000, 3000 * 2 ** Math.min(failed++, 5)));
+      }
+    }
+  }
+
+  // Telegram: long polling, so it needs no public address.
+  async #telegram(token: string) {
+    const api = "https://api.telegram.org/bot" + token + "/";
+    const call = async (method: string, body: object, ms?: number) => (await this.#json("Telegram", api + method, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, ms)).result;
+    this.#intake.connect("telegram", async (to, text, ask, aloud) => {
+      await call("sendMessage", { chat_id: to, text, reply_markup: ask
+        ? { keyboard: [[{ text: "📍 Send my location", request_location: true }]], resize_keyboard: true, one_time_keyboard: true } : { remove_keyboard: true } });
+      // Somebody who spoke gets an answer they can listen to. The words are already there if this fails.
+      const sound = aloud && this.#speak ? await this.#speak(text).catch((error) => void console.error((error as Error).message)) : null;
+      if (!sound) return;
+      const form = new FormData();
+      form.set("chat_id", to);
+      form.set("voice", new Blob([new Uint8Array(sound)], { type: "audio/mpeg" }), "reply.mp3");
+      await this.#json("Telegram", api + "sendVoice", { method: "POST", body: form });
+    });
+    const load = (id: string, mime_type: string, kind: "audio" | "image") => async () => {
+      const { file_path } = await call("getFile", { file_id: id });
+      return { kind, mime_type, data_base64: await this.#file("Telegram", "https://api.telegram.org/file/bot" + token + "/" + file_path) };
+    };
+    let offset = 0, named = false;
+    this.#set("telegram", { state: "wait", note: "Connecting" });
+    await this.#loop("telegram", 0, async () => {
+      if (!named) {
+        const me = await call("getMe", {});
+        await call("deleteWebhook", {});
+        this.#set("telegram", { url: "https://t.me/" + me.username });
+        named = true;
+      }
+      const updates = await call("getUpdates", { offset, timeout: this.#links.telegram.state === "on" ? 25 : 0, allowed_updates: ["message"] }, 35_000);
+      for (const u of updates) {
+        offset = u.update_id + 1;
+        const m = u.message;
+        if (!m || m.chat?.type !== "private" || m.from?.is_bot) continue;
+        const sound = m.voice ?? m.audio, photo = m.photo?.at(-1), spot = m.location ?? m.venue?.location;
+        const incoming: Incoming = { via: "telegram", id: String(m.message_id), from: String(m.from.id), to: String(m.chat.id), text: m.text ?? m.caption ?? "", at: m.date * 1000 };
+        if (spot) incoming.point = { lat: spot.latitude, lng: spot.longitude, ...(spot.horizontal_accuracy ? { accuracy: spot.horizontal_accuracy } : {}) };
+        if (sound && (sound.file_size ?? 0) < MAX_MEDIA && sound.duration <= 180) incoming.media = { kind: "audio", load: load(sound.file_id, sound.mime_type ?? "audio/ogg", "audio") };
+        else if (photo) incoming.media = { kind: "image", load: load(photo.file_id, "image/jpeg", "image") };
+        if (incoming.text || incoming.point || incoming.media) void this.#intake.receive(incoming);
+      }
+    });
+  }
+
+  // Bluesky: public posts that mention or answer the account.
+  async #bluesky(handle: string, password: string) {
+    const api = "https://bsky.social/xrpc/";
+    let login: { accessJwt: string; did: string } | null = null, since = new Date(Date.now() - 600_000).toISOString();
+    const post = (body: object, auth = "") => ({ method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: "Bearer " + auth } : {}) }, body: JSON.stringify(body) });
+    const session = async () => (login ??= await this.#json("Bluesky", api + "com.atproto.server.createSession", post({ identifier: handle, password })));
+    this.#intake.connect("bluesky", async (to, text) => {
+      const { accessJwt, did } = (await session())!;
+      const cut = [...new Intl.Segmenter().segment(text)].slice(0, 290).map((s) => s.segment).join("");
+      await this.#json("Bluesky", api + "com.atproto.repo.createRecord", post({ repo: did, collection: "app.bsky.feed.post", record: { $type: "app.bsky.feed.post", text: cut, createdAt: new Date().toISOString(), reply: JSON.parse(to) } }, accessJwt));
+    });
+    this.#set("bluesky", { state: "wait", note: "Connecting", url: "https://bsky.app/profile/" + handle });
+    await this.#loop("bluesky", 15_000, async () => {
+      const { accessJwt } = (await session())!;
+      const { notifications } = await this.#json("Bluesky", api + "app.bsky.notification.listNotifications?limit=40&reasons=mention&reasons=reply", { headers: { Authorization: "Bearer " + accessJwt } }).catch((error) => {
+        if (error.status === 400 || error.status === 401) login = null; // the session ran out: sign in again
+        throw error;
+      });
+      for (const n of [...notifications].reverse()) {
+        if (!["mention", "reply"].includes(n.reason) || n.indexedAt <= since) continue;
+        since = n.indexedAt;
+        const here = { uri: n.uri, cid: n.cid }, text = String(n.record?.text ?? "").replaceAll("@" + handle, "").trim();
+        if (text) void this.#intake.receive({ via: "bluesky", id: n.uri, from: n.author.did, to: JSON.stringify({ root: n.record.reply?.root ?? here, parent: here }), text, at: Date.parse(n.indexedAt) });
+      }
+    });
+  }
+
+  // SMS: an Android phone running SMS Gateway passes on each text.
+  #sms(path: string, body?: object, method = body ? "POST" : "GET") {
+    const { SMS_GATE_USER, SMS_GATE_PASSWORD } = this.#env;
+    return this.#json("SMS", "https://api.sms-gate.app/3rdparty/v1/" + path, { method, body: body && JSON.stringify(body),
+      headers: { Authorization: "Basic " + Buffer.from(SMS_GATE_USER!.trim() + ":" + SMS_GATE_PASSWORD!.trim()).toString("base64"), ...(body ? { "Content-Type": "application/json" } : {}) } });
+  }
+  #whatsapp(path: string, body?: object) {
+    return this.#json("WhatsApp", "https://graph.facebook.com/" + (this.#env.WHATSAPP_VERSION || "v24.0") + "/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
+      headers: { Authorization: "Bearer " + this.#env.WHATSAPP_TOKEN!.trim(), ...(body ? { "Content-Type": "application/json" } : {}) } });
+  }
+  async #whatsappSend(to: string, text: string, ask: boolean) {
+    await this.#whatsapp(this.#env.WHATSAPP_PHONE_ID!.trim() + "/messages", { messaging_product: "whatsapp", to: to.replace("+", ""),
+      ...(ask ? { type: "interactive", interactive: { type: "location_request_message", body: { text }, action: { name: "send_location" } } } : { type: "text", text: { body: text } }) });
+  }
+
+  /** The only routes a public link can reach. Every request must prove where it came from. */
+  hooks() {
+    const app = express(), e = this.#env;
+    app.disable("x-powered-by");
+    app.use(express.json({ limit: "256kb", verify: (req, _res, raw) => { (req as any).raw = raw; } }));
+    const raw = (req: express.Request): Buffer => (req as any).raw ?? Buffer.alloc(0);
+    const text = z.object({ event: z.literal("sms:received"), payload: z.object({ messageId: z.string().max(200), message: z.string().max(4000), sender: z.string().max(40).optional(), phoneNumber: z.string().max(40).optional(), receivedAt: z.string().optional() }) });
+    app.post("/hooks/sms/:secret", (req, res) => {
+      const stamp = req.get("x-timestamp") ?? "", key = e.SMS_GATE_SIGNING_KEY?.trim();
+      const signed = !key || (same(hmac(key, Buffer.concat([raw(req), Buffer.from(stamp)])), req.get("x-signature") ?? "") && Math.abs(Date.now() / 1000 - Number(stamp)) < 300);
+      if (!e.SMS_GATE_USER || !same(String(req.params.secret), this.#secret) || !signed) return void res.sendStatus(404);
+      const m = text.safeParse(req.body);
+      res.sendStatus(204);
+      const from = (m.data?.payload.sender ?? m.data?.payload.phoneNumber ?? "").replace(/[\s()-]/g, "");
+      // Banks, shops and login codes come from names and short numbers. They are dropped unread.
+      if (!m.success || !/^\+?\d{10,15}$/.test(from) || /\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return;
+      const at = Date.parse(m.data.payload.receivedAt ?? "");
+      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: m.data.payload.message, ...(at ? { at } : {}) });
+    });
+    app.get("/hooks/whatsapp", (req, res) => {
+      if (e.WHATSAPP_VERIFY && req.query["hub.mode"] === "subscribe" && same(String(req.query["hub.verify_token"]), e.WHATSAPP_VERIFY.trim())) return void res.type("text").send(String(req.query["hub.challenge"]).replace(/\D/g, ""));
+      res.sendStatus(404);
+    });
+    app.post("/hooks/whatsapp", (req, res) => {
+      if (!e.WHATSAPP_APP_SECRET || !same("sha256=" + hmac(e.WHATSAPP_APP_SECRET.trim(), raw(req)), req.get("x-hub-signature-256") ?? "")) return void res.sendStatus(404);
+      res.sendStatus(200);
+      for (const entry of req.body?.entry ?? []) for (const { value } of entry.changes ?? []) for (const m of value?.messages ?? []) {
+        if (!/^\d{8,15}$/.test(m.from) || typeof m.id !== "string") continue;
+        const file = m.audio ?? m.image, load = async () => {
+          const { url, mime_type } = await this.#whatsapp(encodeURIComponent(file.id));
+          return { kind: m.audio ? ("audio" as const) : ("image" as const), mime_type: String(mime_type).split(";")[0], data_base64: await this.#file("WhatsApp", url, { Authorization: "Bearer " + e.WHATSAPP_TOKEN!.trim() }) };
+        };
+        void this.#intake.receive({ via: "whatsapp", id: m.id, from: m.from, to: "+" + m.from, text: String(m.text?.body ?? m.image?.caption ?? ""), at: Number(m.timestamp) * 1000 || Date.now(),
+          ...(m.location ? { point: { lat: Number(m.location.latitude), lng: Number(m.location.longitude) } } : {}), ...(file ? { media: { kind: m.audio ? "audio" : "image", load } } : {}) });
+      }
+    });
+    app.use((_req, res) => res.sendStatus(404));
+    app.use(((_err, _req, res, _next) => res.sendStatus(400)) as express.ErrorRequestHandler);
+    return app;
+  }
+
+  /** A public https address for the hooks server. Cloudflare's quick link is free and needs no account. */
+  async #open(port: number, sms: boolean, whatsapp: boolean) {
+    const down = (note: string) => {
+      if (sms) this.#set("sms", { state: "down", note });
+      if (whatsapp) this.#set("whatsapp", { state: "down", note });
+    };
+    const ready = async (link: string) => {
+      if (whatsapp) {
+        this.#set("whatsapp", { state: "on", note: "", ...(this.#env.WHATSAPP_NUMBER ? { url: "https://wa.me/" + this.#env.WHATSAPP_NUMBER.replace(/\D/g, "") } : {}) });
+        console.log("WhatsApp callback URL: " + link + "/hooks/whatsapp");
+      }
+      if (sms) try {
+        for (const old of await this.#sms("webhooks")) if (String(old.url).includes("/hooks/sms/")) await this.#sms("webhooks/" + encodeURIComponent(old.id), undefined, "DELETE");
+        this.#smsHook = (await this.#sms("webhooks", { url: link + "/hooks/sms/" + this.#secret, event: "sms:received" })).id;
+        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") } : {}) });
+      } catch (error) {
+        this.#set("sms", { state: "down", note: (error as { status?: number }).status === 401 ? "The username or password was not accepted" : (error as Error).message });
+      }
+    };
+    if (this.#env.PUBLIC_HOOK_URL) return ready(this.#env.PUBLIC_HOOK_URL.trim().replace(/\/$/, ""));
+    this.#tunnel = openLink(port, { ready: (url) => void ready(url), down });
+  }
+}

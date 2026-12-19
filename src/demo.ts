@@ -76,11 +76,13 @@ export class Demo {
   }
 
   #drive(u: DemoUnit, now: number, seconds: number) {
-    const stop = u.stops[0], goal = stop ? "case:" + stop.caseId : u.aboard.length ? "relief" : "";
+    // The goal names the point too, so a better location from the sender turns the boat at once.
+    const stop = u.stops[0], at = stop && this.#stage.target(stop.caseId);
+    const goal = stop ? "case:" + stop.caseId + (at ? "@" + at.lat + "," + at.lng : "") : u.aboard.length ? "relief" : "";
     if (!goal) return void this.#legs.delete(u.id);
     let leg = this.#legs.get(u.id);
     if (leg?.goal !== goal) {
-      const to = stop ? this.#stage.target(stop.caseId) : this.#stage.relief(u.id);
+      const to = stop ? at : this.#stage.relief(u.id);
       if (!to) return;
       leg = { goal, way: this.#roads().path(u.point, to), until: 0 };
       this.#legs.set(u.id, leg);

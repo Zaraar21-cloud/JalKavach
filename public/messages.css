@@ -1,0 +1,38 @@
+.via, .kind { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 690; }
+.via { color: var(--blue-dark); }
+.kind { color: var(--muted); }
+.via-whatsapp { color: #17693f; }
+.via-sms { color: #7a3e05; }
+.linkline { display: flex; gap: 8px; }
+.linkline button { position: relative; flex: 1; min-height: 44px; border-radius: 12px; background: var(--subtle); color: var(--muted); }
+.linkline button i { position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #b3c2cf; }
+.linkline .link-on { color: var(--blue-dark); background: var(--tint); }
+.linkline .link-on i { background: #12a37f; }
+.linkline .link-wait i { background: #e79a1c; }
+.linkline .link-down i { background: var(--orange); }
+#content .message { display: grid; gap: 9px; padding: 17px 0 3px; border-top: 1px solid var(--line); }
+.message .said { font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
+.message .english { font-size: 15px; line-height: 1.42; padding: 10px 13px; border-radius: 12px; background: var(--subtle); }
+.message .english small { display: block; margin-bottom: 2px; }
+.message .pair { margin-bottom: 8px; }
+.message .state { font-size: 14px; font-weight: 690; color: var(--muted); }
+.message .state.good { color: var(--teal); }
+.message .state.ask { color: #a33a0b; }
+.message .state.reading { color: var(--blue); }
+.message .link { min-height: 32px; gap: 3px; }
+.message.is-other .said { color: var(--muted); font-size: 15px; }
+#nav button b { position: absolute; top: 0; left: calc(50% + 7px); min-width: 18px; padding: 1px 5px; border-radius: 9px; background: var(--orange); color: white; font-size: 11px; font-weight: 750; line-height: 16px; }
+.pair-grid.single { grid-template-columns: minmax(0, 300px); justify-content: center; }
+.linklist { list-style: none; margin: 14px 0 0; padding: 0; }
+.linklist li { display: flex; align-items: center; gap: 11px; min-height: 46px; border-top: 1px solid var(--line); }
+.linklist small { margin-left: auto; text-align: right; }
+@media (prefers-reduced-motion: no-preference) {
+  .message .state.reading { animation: reading 1.3s ease-in-out infinite alternate; }
+  @keyframes reading { to { opacity: 0.45; } }
+}
+@media (max-width: 800px) {
+  /* Five tabs fit a phone only with the name under the icon. */
+  #nav { padding: 3px 4px 0; }
+  #nav button { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 1px; padding: 5px 0 7px; font-size: 11.5px; letter-spacing: -0.015em; }
+  #nav .i { width: 20px; height: 20px; }
+}

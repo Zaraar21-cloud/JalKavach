@@ -18,7 +18,7 @@ One installation serves one organization with a desk per city. Hyderabad is set 
 
 ## Gemini
 
-Gemini works only inside the administrator page. It reads reports in any language, matches repeats, points out conflicts and suggests which crew to send. The administrator approves every crew. Without `GEMINI_API_KEY` the same steps run on rules and the page says so. Forwarded rumours wait for a check and never colour the public map.
+On the resident side, Gemini listens and asks questions on the voice line, and reads incoming messages. It never promises help or sends a crew. Inside the administrator page it reads reports in any language, matches repeats, points out conflicts and suggests which crew to send. The administrator approves every crew. Without `GEMINI_API_KEY` the same steps run on rules and the page says so. Forwarded rumours wait for a check and never colour the public map.
 
 ## Access and privacy
 

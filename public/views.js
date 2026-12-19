@@ -4,6 +4,8 @@ import { createMap, POLL } from "./map.js";
 import { cityDirectory, crewEntry, pairDevices } from "./showcase.js";
 import { categories, emergencies, urgency } from "./emergency-data.js";
 import { vessel } from "./vessel.js";
+import { connectDialog, messagesPage, viaTag, waiting as unread } from "./messages.js";
+import { talk } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const div = (cls, ...kids) => h("div", { class: cls }, ...kids);
@@ -97,6 +99,10 @@ export async function start(api) {
     priorityFilter = "",
     query = "",
     showMoves = false,
+    onlyWaiting = false,
+    links = null, // which message services are connected
+    voiceOn = false,
+    draft = {}, // what a spoken report had collected when the caller moved to the form
     selected = "";
   let data = { cases: [], units: [], landmarks: [], events: [] },
     access = {},
@@ -220,7 +226,8 @@ export async function start(api) {
       return;
     }
     if (n !== sequence) return;
-    const fresh = admin && api.token && data.role && result.cases?.find((c) => c.device && !report(c.id));
+    const fresh = admin && api.token && data.role && result.cases?.find((c) => (c.device || c.via) && !report(c.id));
+    const asks = admin && api.token && data.role && unread(result.messages).find((m) => !unread(data.messages).some((x) => x.id === m.id));
     const before = nextLeg(data.units[0]);
     if (resident) data.cases = result;
     else if (!api.token) access = result;
@@ -232,10 +239,12 @@ export async function start(api) {
     if (!resident && api.token && !admin && !owner) selected = data.units[0]?.id || "";
     render(force);
     if (fresh) {
-      notify("New phone report · " + fresh.place);
+      notify((fresh.via ? "New report by message · " : "New phone report · ") + fresh.place);
       void refreshHeat();
       if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter) content.scrollTop = 0;
     }
+    if (asks && !fresh) notify("A message needs you.");
+    if (admin && api.token && (!links || tab === "messages")) void refreshLinks();
     if (role === "operator" && api.token && data.units[0] && !picking && view !== "move" && (!fitted || before !== nextLeg(data.units[0]))) {
       fitRoute(data.units[0]);
       fitted = true;
@@ -244,6 +253,15 @@ export async function start(api) {
       map.fit();
       fitted = true;
     }
+  }
+  let linksAt = 0;
+  async function refreshLinks() {
+    if (Date.now() - linksAt < 5000) return;
+    linksAt = Date.now();
+    try {
+      links = await api.request("channels");
+      render();
+    } catch {} // an older server has no message services
   }
   async function save(path, body, done) {
     if (sending) return;
@@ -679,9 +697,10 @@ export async function start(api) {
       hero(),
       title("Flood assistance"),
       locationBox(),
+      voiceOn && h("button", { type: "button", class: "speak", "data-k": "speak", onclick: speak }, h("i", {}, icon("microphone", 27)), h("span", {}, "Speak to report", h("small", {}, "తెలుగు, हिन्दी, English"))),
       div(
         "actions",
-        button("Request rescue", "rescue", () => go("rescue"), "sos"),
+        button("Request rescue", "rescue", () => { draft = {}; go("rescue"); }, "sos"),
         button("Report flooding", "water", () => go("flood")),
       ),
       button(
@@ -692,6 +711,14 @@ export async function start(api) {
       ),
       deskNotice(),
     ];
+  }
+  function speak() {
+    talk(api, {
+      demo: showcase, notify,
+      where: () => (point && !fetching ? { lat: point.lat, lng: point.lng, ...(point.accuracy ? { accuracy: point.accuracy } : {}) } : null),
+      done: async (id) => { await refresh(true); void refreshHeat(); go("mine", id); },
+      form: (facts) => { draft = facts; go(facts.danger === "standard" && !facts.people ? "flood" : "rescue"); },
+    });
   }
   function deskNotice() {
     return h("small", { class: "disclaimer", "data-desk": true });
@@ -715,9 +742,9 @@ export async function start(api) {
             notify("Report received by this desk. Check here for updates.");
           });
         },
-        field("Landmark or address", "place", { placeholder: "Building, road or nearest landmark" }),
-        rescue && field("People needing rescue", "people", { type: "number", min: 1, max: 999, value: 1 }),
-        select("Urgency", "priority", priorities, rescue ? "urgent" : "standard"),
+        field("Landmark or address", "place", { placeholder: "Building, road or nearest landmark", value: draft.place }),
+        rescue && field("People needing rescue", "people", { type: "number", min: 1, max: 999, value: draft.people ?? 1 }),
+        select("Urgency", "priority", priorities, draft.danger ?? (rescue ? "urgent" : "standard")),
         select(
           "Observed water depth · optional",
           "depth",
@@ -728,7 +755,7 @@ export async function start(api) {
             ["waist", "Waist deep"],
             ["chest", "Chest deep or higher"],
           ],
-          "unknown",
+          draft.depth ?? "unknown",
         ),
         h(
           "label",
@@ -739,7 +766,7 @@ export async function start(api) {
             rows: 3,
             maxlength: 480,
             placeholder: "Access, hazards or medical needs",
-          }),
+          }, draft.what),
         ),
         showcase ? h("input", { type: "hidden", name: "phone", value: "" }) : field("Contact number · optional", "phone", {
           type: "tel",
@@ -763,6 +790,7 @@ export async function start(api) {
     return div(
       "description" + (c.device && staff ? " phone-request" : ""),
       div("row", staff && reading(c.id) ? level(c, reading(c.id)) : severity(c), h("small", {}, ref(c) + " · " + when(c.created))),
+      staff && c.via && viaTag(c.via),
       title(c.place, true),
       h("strong", { "aria-live": "polite" }, status(c)),
       !staff && c.people > 0 && (!c.closed || c.safe === c.people) &&
@@ -774,10 +802,10 @@ export async function start(api) {
         c.depth !== "unknown" &&
         p("Reported depth · " + (c.depth === "chest" ? "chest deep or higher" : c.depth + " deep")),
       c.details && p(c.details),
-      staff && reading(c.id)?.band && reading(c.id).band !== { urgent: "high", standard: "moderate" }[c.priority] && reading(c.id).band !== c.priority && h("small", {}, "The sender chose “" + cap(c.priority) + "”."),
+      staff && !c.via && reading(c.id)?.band && reading(c.id).band !== { urgent: "high", standard: "moderate" }[c.priority] && reading(c.id).band !== c.priority && h("small", {}, "The sender chose “" + cap(c.priority) + "”."),
       c.people > 0 &&
         p(
-          c.people +
+          (c.atLeast ? "At least " : "") + c.people +
             " requested · " +
             c.assigned +
             " assigned · " +
@@ -925,7 +953,7 @@ export async function start(api) {
       : c.assigned ? "Crew assigned · " + c.assigned + " seats" : "Landed";
     return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r),
       "data-k": "report-" + c.id, onclick: () => go("case", c.id) },
-      div("row", h("span", { class: "tags" }, severity(c, r), c.demo && pill(c.device ? "Phone demo" : "Demo", c.device ? "ok" : "demo"),
+      div("row", h("span", { class: "tags" }, severity(c, r), c.via ? viaTag(c.via) : c.demo && pill(c.device ? "Phone demo" : "Demo", c.device ? "ok" : "demo"),
         r?.tier === "weak" && pill("Unverified", "unsure")), h("small", {}, age(c.created))),
       h("strong", {}, c.place),
       div("queue-meta", icon(c.closed ? "check" : c.people ? "people" : "water", 16), summary, h("small", {}, ref(c)), icon("next", 15)),
@@ -1391,6 +1419,15 @@ export async function start(api) {
     if (view === "register" || view === "place") return register(view === "place");
     if (view === "demo") return demoPage();
     if (tab === "requests") return requests();
+    if (tab === "messages")
+      return messagesPage({
+        list: data.messages ?? [], links, only: onlyWaiting, age,
+        setOnly: (k) => { onlyWaiting = k; render(true); },
+        connect: () => connectDialog(api, notify),
+        openCase: (id) => go("case", id, "requests"),
+        hide: (m) => save("messages/" + m.id, { point: null }, () => notify("Set aside.")),
+        place: (m) => choose((at) => save("messages/" + m.id, { point: { lat: at.lat, lng: at.lng } }, () => notify("On the map."))),
+      });
     if (tab === "fleet") return fleet();
     if (tab === "places") return relief();
     return [
@@ -1453,13 +1490,19 @@ export async function start(api) {
           icon("app"), div("", h("small", {}, waiting.length + (waiting.length === 1 ? " phone report" : " phone reports") + " · " + (data.operatorOnline ? "Boat 7 online" : "Boat 7 offline")), h("strong", {}, newest.place)), icon("next", 16)) : []);
     const tabs = [
       ["requests", "Emergencies", "siren"],
+      ["messages", "Messages", "sms"],
       ["fleet", "Fleet", "boat"],
       ["places", "Relief", "house"],
       ["log", "Activity", "log"],
     ];
-    mount($("nav"), logged && admin ? tab : "", () =>
+    const asking = admin ? unread(data.messages).length : 0;
+    mount($("nav"), logged && admin ? tab + asking : "", () =>
       logged && admin
-        ? tabs.map(([key, label, i]) => button(label, i, () => go("", "", key), tab === key ? "active" : ""))
+        ? tabs.map(([key, label, i]) => {
+            const b = button(label, i, () => go("", "", key), tab === key ? "active" : "");
+            if (key === "messages" && asking) b.append(h("b", { "aria-label": asking + " need you" }, asking));
+            return b;
+          })
         : [],
     );
     const formOpen = content.querySelector("form") && !force;
@@ -1474,6 +1517,8 @@ export async function start(api) {
       { ...data, demo: data.demo && [data.demo.on, data.demo.started, view === "demo" && data.demo.left], units: data.units.map(({ point, measured, way, trail, ...u }) => u), brief: data.brief && { ...data.brief, at: 0 } },
       city?.demo,
       sendingAll,
+      onlyWaiting,
+      links?.map((l) => l.state + l.note),
       access,
       watch !== null,
       isOffline,
@@ -1510,6 +1555,7 @@ export async function start(api) {
             : "No recent administrator connection.") + " For immediate help in India, call 112.";
     showPoint();
   }
+  if (resident) voiceOn = !!(await api.request("voice").catch(() => null))?.on;
   await refresh(true);
   await refreshCity();
   setTimeout(firstLocation, 400);

@@ -50,6 +50,23 @@ The people and messages in the demo are invented. The places, dates and what hap
 
 Put `GEMINI_API_KEY` in `.env` and restart. Gemini then reads each report, translates it, finds repeats and conflicts, and writes the reason for each suggestion. `src/desk-ai.ts` connects it to the desk through the tested pipeline in `src/pipeline`. Code scores the proof and plans the crews. Without a key, rules do the same steps and the page says **Rules, no Gemini key**.
 
+## Voice and messages
+
+**Speak to report.** The resident page has a voice line in English, Hindi and Telugu. Gemini Live asks where, how many and how deep, fills the report in on screen and sends it. The phone talks to Gemini with a pass that works for one call. The rules are locked into the pass (`src/voice.ts`) and the key stays on the server. The voice never says that help is coming.
+
+Phones allow the microphone and GPS only over https. Run `npm run link` once, then `npm run share` to open the demo with a free public link. The QR codes under Connect phones use it. The control room still opens only on the laptop.
+
+**Messages.** Telegram, WhatsApp, SMS and Bluesky share one inbox (`src/intake.ts`). Gemini reads text, voice notes and photos. A report with a known place goes on the map. Otherwise the sender is asked, and the message waits under Messages. Replies are fixed sentences in `src/replies.ts`, spoken as well for people who sent a voice note. Each service starts when its keys are in `.env` (see `.env.example`).
+
+- Telegram: `TELEGRAM_BOT_TOKEN` from @BotFather. One running copy per bot.
+- SMS: an Android phone with SMS Gateway in cloud mode. Use a spare SIM: every text on it passes through this server. Names, short numbers and login codes are dropped unread.
+- WhatsApp: prints its callback URL at startup. Not yet tried with a real number.
+- Bluesky: not yet tried with a real account.
+
+Only SMS and WhatsApp need a public address. They use a separate port that serves nothing else.
+
+Place names come from `data/places-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts`. A name that fits two places is asked about, never guessed.
+
 ## Cities and administrators
 
 [Super administrator](http://127.0.0.1:3000/super) adds cities and sets a passphrase for each city administrator. The first passphrase you set up opens every city. A city passphrase opens only its own desk.

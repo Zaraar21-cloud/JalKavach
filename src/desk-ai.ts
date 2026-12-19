@@ -4,6 +4,7 @@
 import { ItemCache } from "./ai/cache.ts";
 import type { AiGateway } from "./ai/gateway.ts";
 import { haversineKm } from "./geo.ts";
+import type { Via } from "./intake.ts";
 import { deriveIncident } from "./pipeline/evidence.ts";
 import { explainPlan } from "./pipeline/explain.ts";
 import { linkReports } from "./pipeline/link.ts";
@@ -14,7 +15,7 @@ import type { AiSource, EvidenceFactor, Incident, IncidentRef, NeedType, ParsedR
 type Spot = { lat: number; lng: number };
 export type DeskCase = {
   id: string; owner: string; place: string; details: string; point: Spot & { accuracy?: number }; people: number; picked: number;
-  depth?: string; created: number; closed?: string; same?: string;
+  depth?: string; created: number; closed?: string; same?: string; via?: Via | "voice"; approx?: boolean; atLeast?: boolean;
 };
 export type DeskUnit = { id: string; name: string; kind: "boat" | "team"; capacity: number; point: Spot; paused: boolean; stops: { caseId: string; seats: number }[]; aboard: { caseId: string; seats: number }[] };
 export type DeskRelief = { id: string; name: string; point: Spot; capacity?: number; sheltered?: number };
@@ -29,6 +30,7 @@ export type Check = { id: string; caseId: string; question: string; english: str
 export type Brief = { at: number; gemini: { on: boolean; down: boolean; calls: number; model: string | null }; cases: Record<string, Reading>; order: string[]; suggestions: Suggestion[]; checks: Check[]; waiting: { caseId: string; reason: string }[] };
 
 const REACH_KM = 6, BESIDE_KM = 0.15;
+const CHANNEL = { telegram: "app", whatsapp: "whatsapp", sms: "sms", bluesky: "social", voice: "call" } as const;
 const sum = (list: { seats: number }[]) => list.reduce((n, s) => n + s.seats, 0);
 export const freeSeats = (u: DeskUnit) => u.capacity - sum(u.stops) - sum(u.aboard);
 
@@ -47,7 +49,7 @@ function byRule(c: DeskCase, r: RawReport, place: string): ParsedReport {
     need_type: safe ? "all_clear" : !c.people ? "info" : has(t, MEDICAL) ? "medical" : "rescue",
     people_count: c.people || null, vulnerable: has(t, FRAGILE), water_level: (c.depth && c.depth !== "unknown" ? c.depth : null) as WaterLevel | null,
     firsthand: !forwarded, forwarded, checkable_detail: !forwarded && (c.people > 0 || !!c.depth), observed_at: forwarded ? null : r.sent_at, all_clear_scope: safe ? "unclear" : null,
-    place_id: place, location_text: null, location_source: "gps", linked_report_id: null, location_confidence: "exact", location_flags: [], suggested_place_id: null, ask_back: null,
+    place_id: place, location_text: null, location_source: c.approx ? "text" : "gps", linked_report_id: null, location_confidence: c.approx ? "area" : "exact", location_flags: [], suggested_place_id: null, ask_back: null,
   };
 }
 
@@ -63,15 +65,17 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
   const gazetteer: Place[] = localities.map((l) => ({ ...l, zone: l.name, kind: "locality" }));
   // Every report has its own pin, so each case is its own place and distances stay exact.
   const places = new Map<string, Place>(cases.map((c) => ["at:" + c.id, { id: "at:" + c.id, name: c.place, zone: near(c.point)?.name ?? "City", lat: c.point.lat, lng: c.point.lng, aliases: [], kind: "locality" }]));
-  const raws = cases.map((c): RawReport => ({ id: c.id, channel: "app", sender_id: c.owner, text: c.details || c.place, sent_at: minute(c.created), received_at: minute(c.created) }));
+  const raws = cases.map((c): RawReport => ({ id: c.id, channel: c.via ? CHANNEL[c.via] : "app", sender_id: c.owner, text: c.details || c.place, sent_at: minute(c.created), received_at: minute(c.created) }));
   const read = await understandBatch(raws, { gazetteer, senderLastPlace: new Map() }, ai, cache);
 
   const flags = new Map<string, string[]>();
   const pairs = cases.map((c, i): ReportPair => {
     const rule = byRule(c, raws[i], "at:" + c.id), g = read[i], notes: string[] = [];
     flags.set(c.id, notes);
+    if (c.approx) notes.push("Area only. The exact spot is not known yet.");
+    if (c.atLeast) notes.push("The sender has not said how many people.");
     if (g.status !== "parsed") return { raw: raws[i], parsed: rule };
-    if (c.people && g.people_count && g.people_count !== c.people) notes.push("The message says " + g.people_count + " people, the form says " + c.people + ".");
+    if (!c.via && c.people && g.people_count && g.people_count !== c.people) notes.push("The message says " + g.people_count + " people, the form says " + c.people + ".");
     const named = gazetteer.find((p) => p.id === g.place_id), off = named && haversineKm(named, c.point);
     if (named && off! > 2) notes.push("The message names " + named.name + ", but the pin is " + off!.toFixed(1) + " km away.");
     const unread = g.need_type === "info" && c.people > 0;
@@ -93,6 +97,16 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
     const [beside] = calls.map((q) => ({ q, km: haversineKm(byCase.get(q.raw.id)!.point, here) })).filter((x) => x.km <= BESIDE_KM).sort((a, b) => a.km - b.km);
     const to = beside && linkOf.get(beside.q.raw.id)!.incident_id;
     Object.assign(link, to ? { incident_id: to, related_report_id: beside.q.raw.id } : { incident_id: null, decision: "noted", relation: null, related_report_id: null });
+  }
+  // Two families in one neighbourhood share an area point. Only the administrator may call them one rescue.
+  const alike = new Map<string, string>();
+  for (const c of cases) {
+    const link = linkOf.get(c.id)!;
+    if (!c.approx || c.same || !link.incident_id || ["info", "all_clear"].includes(byId.get(c.id)!.parsed.need_type)) continue;
+    const other = links.find((l) => l !== link && l.incident_id === link.incident_id);
+    if (!other) continue;
+    alike.set(c.id, link.related_report_id ?? other.report_id);
+    Object.assign(link, { incident_id: "area:" + c.id, decision: "new", relation: null, related_report_id: null });
   }
   // What the administrator joined stays joined, along with anything already matched to it.
   for (const c of cases) {
@@ -136,7 +150,8 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
   for (const p of pairs) readings[p.raw.id] ??= { source: p.parsed.ai_source, language: p.parsed.language, summary: p.parsed.english_summary, band: null, urgency: 0, proof: 0, tier: null, factors: [], need: p.parsed.need_type, vulnerable: false, forwarded: p.parsed.forwarded, reports: 1, sources: 1, same: null, maybe: [], flags: flags.get(p.raw.id)! };
   // Two pins within shouting distance that nothing has matched yet: worth a look, never joined alone.
   const leads = [...primary.values()].filter((c) => c.people > 0);
-  for (const a of leads) for (const b of leads) if (a.created > b.created && haversineKm(a.point, b.point) < 0.09 && !readings[a.id].forwarded && !readings[b.id].forwarded) readings[a.id].maybe.push(b.id);
+  for (const a of leads) for (const b of leads) if (a.created > b.created && !a.approx && !b.approx && haversineKm(a.point, b.point) < 0.09 && !readings[a.id].forwarded && !readings[b.id].forwarded) readings[a.id].maybe.push(b.id);
+  for (const [id, other] of alike) if (!readings[id].maybe.includes(other)) readings[id].maybe.push(other);
 
   const resources = units.filter((u) => !u.paused && freeSeats(u) > 0).map((u): Resource => ({ id: u.id, kind: u.kind, name: u.name, capacity: freeSeats(u), ...u.point, zone: near(u.point)?.name ?? "City", available_from: 0, status: "available", incident_id: null }));
   const plan = buildPlan({ incidents: [...incidents.values()], resources, places, now, excluded: new Set(), strategy: "zone_aware" });

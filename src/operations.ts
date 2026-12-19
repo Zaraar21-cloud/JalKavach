@@ -13,6 +13,10 @@ import { Demo } from "./demo.ts";
 import { Desk, nearestRelief, type DeskInput } from "./desk-ai.ts";
 import { Roads } from "./roads.ts";
 import { cacheOnlyGateway } from "./runtime.ts";
+import type { Link } from "./channels.ts";
+import { Intake, type Message, type Thread, type Via } from "./intake.ts";
+import { Places } from "./places.ts";
+import { SPEECH, voicePass, type Speech } from "./voice.ts";
 import qrcode from "qrcode-generator";
 
 const lat = z.number().min(-90).max(90),
@@ -35,6 +39,9 @@ const report = z.strictObject({
     .trim()
     .max(24)
     .regex(/^[+\d ()-]*$/),
+  via: z.literal("voice").optional(),
+  approx: z.boolean().optional(),
+  atLeast: z.boolean().optional(),
 });
 const unit = z.strictObject({
   name,
@@ -56,7 +63,7 @@ const hash = (secret: string, salt = id()) => salt + "." + scryptSync(secret, sa
 const matches = (secret: string, saved: string) =>
   timingSafeEqual(Buffer.from(hash(secret, saved.split(".")[0])), Buffer.from(saved));
 type Point = z.infer<typeof fix>;
-type Case = z.infer<typeof report> & {
+export type Case = Omit<z.infer<typeof report>, "via"> & {
   id: string;
   owner: string;
   created: number;
@@ -70,6 +77,10 @@ type Case = z.infer<typeof report> & {
   device?: boolean; // participant submission on an isolated demonstration server
   demo?: boolean;
   event?: string; // the recorded flood a demo report is based on
+  via?: Via | "voice"; // arrived as a message or a spoken report instead of the form
+  thread?: string; // the conversation that gets updates. Never leaves the server.
+  approx?: boolean; // the point is an area, not a spot
+  atLeast?: boolean; // the sender has not said how many people
 };
 type Stop = { caseId: string; seats: number; via?: Point[] };
 type Unit = Omit<z.infer<typeof unit>, "password"> & {
@@ -99,7 +110,9 @@ type City = {
   ready?: boolean;
 };
 type Landmark = z.infer<typeof landmark> & { id: string; city: string; sheltered?: number; note?: string; demo?: boolean };
-type State = {
+export type State = {
+  messages?: Message[];
+  threads?: Record<string, Thread>;
   admin?: string;
   cases: Case[];
   units: Unit[];
@@ -129,7 +142,7 @@ function check(ok: unknown, message: string, status = 409): asserts ok {
 }
 
 // Single server, serialized synchronous mutations. Persist before making any write visible.
-export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; random?: () => number; showcase?: { phoneOrigin: string | null } }) {
+export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; reader?: AiGateway | null; voice?: { key: string; get?: typeof fetch } | null; random?: () => number; showcase?: { phoneOrigin: string | null } }) {
   const showcase = options.showcase;
   if (showcase && (options.file !== ":memory:" || options.adminKey || options.localSetup))
     throw Error("The showcase requires a separate memory database without production credentials.");
@@ -178,7 +191,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.set({
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Permissions-Policy": "geolocation=(self)",
+      "Permissions-Policy": "geolocation=(self), microphone=(self)",
       "X-Frame-Options": "DENY",
     });
     next();
@@ -252,7 +265,9 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     res.locals.token = token;
     if (req.method === "POST") {
       check(req.is("application/json"), "Use a JSON request.", 400);
-      const key = req.ip + (req.path === "/login" ? "/login" : role ? "/staff" : "/reports");
+      // Behind our own public link every visitor arrives from this machine, so count the address it reports.
+      const ip = (req.socket.remoteAddress?.endsWith("127.0.0.1") && req.get("cf-connecting-ip")) || req.ip;
+      const key = ip + (req.path === "/login" ? "/login" : role ? "/staff" : "/reports");
       const bucket = limits.get(key) ?? { count: 0, expires: now + 60000 };
       limits.set(key, bucket);
       check(
@@ -277,13 +292,14 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     check(role.role === "super", "Super administrator access required.", 403);
   }
   function change(by: string, city: string, action: (draft: State) => string | void, isDemo = false) {
-    const draft = structuredClone(state);
+    const draft = structuredClone(state), before = state;
     const text = action(draft);
     if (text) draft.events.unshift({ text, by, at: Date.now(), city, ...(isDemo || showcase ? { demo: true } : {}) });
     draft.events.length = Math.min(draft.events.length, 4000);
     save.run(JSON.stringify(draft));
     state = draft;
     look(city);
+    intake.follow(before, state);
   }
   /** Gives the desk assistant the latest picture of one city. */
   function look(city: string) {
@@ -304,6 +320,22 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       .map((c) => ({ c, km: haversineKm(c.center, p) }))
       .filter((x) => x.km <= x.c.radiusKm)
       .sort((a, b) => a.km - b.km)[0]?.c;
+  const places = new Places(home);
+  const intake: Intake = new Intake({
+    state: () => state,
+    note(action) {
+      const draft = structuredClone(state);
+      action(draft);
+      save.run(JSON.stringify(draft));
+      state = draft;
+    },
+    change,
+    cityAt,
+    booked: (d, c) => sum(assigned(d, c)),
+    home: home.id,
+    demo: !!showcase,
+  }, options.reader ?? null, places);
+  app.locals.intake = intake;
   const demoOn = (city: string) => city === home.id && (!!state.demo?.on || state.cases.some((c) => c.demo && !c.closed));
   const openCities = () => state.cities.map(({ auth, ready, ...c }) => c);
 
@@ -385,6 +417,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         d.landmarks = d.landmarks.filter((l) => !l.demo);
         for (const l of d.landmarks) if (l.city === home.id) delete l.sheltered;
         d.events = d.events.filter((e) => !e.demo);
+        if (showcase) d.messages = [];
         delete d.demo;
       }
       if (action === "start") {
@@ -526,7 +559,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
 
   // Forwarded rumours stay on the desk for checking. They never colour the public map.
-  const rumour = (c: Case) => !c.reviewed && !!desk.brief(c.city)?.cases[c.id]?.forwarded;
+  // Neither does a report that only names an area: the colour would fall on the wrong street.
+  const rumour = (c: Case) => c.approx || !c.reviewed && !!desk.brief(c.city)?.cases[c.id]?.forwarded;
   api.get("/flood-map", (_req, res) => res.json({ ...reportMap(state.cases.filter((c) => !rumour(c))), ...(demoOn(home.id) ? { demo: true } : {}) }));
   api.post("/nearby", (req, res) => {
     const p = point.parse(req.body);
@@ -540,7 +574,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       state.cases
         .filter((c) => c.owner === res.locals.owner)
         .map((c) => {
-          const { owner, ...own } = c;
+          const { owner, thread, ...own } = c;
           const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
           const to = state.landmarks.find((l) => l.id === unit?.reliefId);
           return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
@@ -572,6 +606,29 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     });
     res.status(201).json({ id: ref });
   });
+  // Spoken reports. Each call costs live audio, so one person cannot start many.
+  const calls = new Map<string, number[]>();
+  api.get("/voice", (_req, res) => res.json({ on: !!options.voice }));
+  api.post("/voice", async (req, res) => {
+    const b = z.strictObject({ language: z.enum(Object.keys(SPEECH) as [Speech, ...Speech[]]), point: fix.optional(), retry: z.boolean().optional() }).parse(req.body);
+    check(options.voice, "Voice is not set up here. Use the form.", 503);
+    const now = Date.now(), fresh = (list: number[] = []) => list.filter((t) => now - t < 600_000);
+    for (const [k, list] of calls) if (!fresh(list).length) calls.delete(k);
+    const mine = fresh(calls.get(res.locals.owner)), all = [...calls.values()].flatMap(fresh).length;
+    check(mine.length < 6 && all < 40, "Voice is busy. Use the form, or try again in a few minutes.", 429);
+    calls.set(res.locals.owner, [...mine, now]);
+    const near = b.point && cityAt(b.point) ? places.beside(b.point) : null;
+    const pass = await voicePass(options.voice.key, b.language, near, !!showcase, places, options.voice.get, b.retry ? "gemini-4-live" : undefined).catch((error) => {
+      console.error((error as Error).message);
+      throw new Problem(503, "Voice is not available right now. Use the form.");
+    });
+    res.json({ ...pass, near });
+  });
+  api.post("/place", (req, res) => {
+    const b = z.strictObject({ place: z.string().max(200), area: z.string().max(200).optional() }).parse(req.body);
+    const known = places.find(b.place, b.area);
+    res.json(known ? { name: known.name, point: { lat: known.lat, lng: known.lng, accuracy: known.radius } } : {});
+  });
   api.post("/cases/:id/cancel", (req, res) => {
     change("Resident", state.cases.find((c) => c.id === req.params.id)?.city ?? home.id, (d) => {
       const c = d.cases.find((c) => c.id === req.params.id && c.owner === res.locals.owner);
@@ -599,7 +656,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       .filter((c) => c.city === who.city && (who.role === "admin" || visible.has(c.id)))
       .sort((a, b) => priority[a.priority] - priority[b.priority] || a.created - b.created)
       .map((c) => {
-        const { owner, ...safe } = c;
+        const { owner, thread, ...safe } = c;
         return { ...safe, assigned: sum(assigned(state, c)) };
       });
     const { auth, ready, ...city } = state.cities.find((c) => c.id === who.city)!;
@@ -613,8 +670,28 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       landmarks: state.landmarks.filter((l) => l.city === who.city),
       events: admin ? state.events.filter((e) => (e.city ?? home.id) === who.city).slice(0, 200) : [],
       brief: admin ? desk.brief(who.city) : null,
+      messages: admin ? (state.messages ?? []).filter((m) => m.city === who.city).slice(-100).reverse().map(({ thread, read, ...m }) => ({ ...m, english: read?.english ?? "", language: read?.language ?? "", people: read?.people ?? -1 })) : [],
       demo: admin && who.city === home.id ? { on: !!state.demo?.on, started: !!state.demo, left: home.demo.reports.length - demo.next, nextAt: demo.nextAt } : null,
     });
+  });
+  api.get("/channels", (_req, res) => {
+    staff(res, true);
+    const links: Link[] = app.locals.channels?.list() ?? [];
+    res.json(links.map((l) => {
+      if (!l.url) return l;
+      const code = qrcode(0, "M");
+      code.addData(l.url);
+      code.make();
+      return { ...l, qr: code.createDataURL(6, 24) };
+    }));
+  });
+  api.post("/messages/:id", async (req, res) => {
+    const { city } = staff(res, true);
+    const b = z.strictObject({ point: point.nullable() }).parse(req.body);
+    check(state.messages?.some((m) => m.id === req.params.id && m.city === city), "That message is no longer here.", 404);
+    check(!b.point || cityAt(b.point)?.id === city, "Choose a place inside this city.", 422);
+    check(await intake.settle(String(req.params.id), b.point), "This message was just handled.");
+    res.json({ ok: true });
   });
   api.post("/landmarks", (req, res) => {
     const { city } = staff(res, true);

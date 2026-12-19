@@ -62,11 +62,11 @@ export async function pairDevices(api, notify) {
   const box = h("dialog", { id: "pair-devices", "aria-labelledby": "pair-title" },
     div("row", h("h2", { id: "pair-title" }, "Connect phones"), close),
     pair.origin ? [
-      line("Join the laptop’s Wi-Fi or hotspot. Scan one code on each phone."),
+      line(pair.origin.startsWith("https:") ? "Scan one code on each phone. Any network works." : "Join the laptop’s Wi-Fi or hotspot. Scan one code on each phone."),
       div("pair-grid",
         card("resident", "Resident", "/", "Set a pin, then request a rescue."),
         card("operator", "Operator", "/operator", pair.unit + " · Code " + pair.code)),
-      h("small", {}, "Demo only. Use fictional details and a map pin. GPS needs HTTPS on phones. If a link won’t open, check that the network allows devices to reach each other."),
+      h("small", {}, pair.origin.startsWith("https:") ? "Demo only. Use fictional details. Voice and location work on this link." : "Demo only. Use fictional details and a map pin. Voice and GPS need the secure link: start with npm run share. If a link won’t open, check that the network allows devices to reach each other."),
     ] : [line("No private network is available. Connect to Wi-Fi or a hotspot and restart the demo."),
       line("On this laptop, open / and /operator in separate tabs. " + pair.unit + " uses code " + pair.code + ".")]);
   document.body.append(box);
