@@ -11,7 +11,9 @@ const reader = ai && hedged(createLiveGateway(Number(process.env.MESSAGE_CALLS_P
 const voice = key ? { key } : null;
 // Phones open this site over https, so the QR codes point here and GPS and the microphone work.
 const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
-const app = operations({ file: ":memory:", showcase: { phoneOrigin: host ? "https://" + host : null }, ai, reader, voice });
+const app = operations({ file: ":memory:", showcase: { phoneOrigin: host ? "https://" + host : null }, ai, reader, voice,
+  // The hosted demo has no laptop, so the rehearsal desk code opens the control room from anywhere.
+  remoteAdmin: true });
 app.set("trust proxy", true);
 
 export default app;

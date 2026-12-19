@@ -146,7 +146,7 @@ function check(ok: unknown, message: string, status = 409): asserts ok {
 }
 
 // Single server, serialized synchronous mutations. Persist before making any write visible.
-export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; reader?: AiGateway | null; voice?: { key: string; get?: typeof fetch } | null; random?: () => number; showcase?: { phoneOrigin: string | null } }) {
+export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; reader?: AiGateway | null; voice?: { key: string; get?: typeof fetch } | null; random?: () => number; showcase?: { phoneOrigin: string | null }; remoteAdmin?: boolean }) {
   const showcase = options.showcase;
   if (showcase && (options.file !== ":memory:" || options.adminKey || options.localSetup))
     throw Error("The showcase requires a separate memory database without production credentials.");
@@ -468,7 +468,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   api.get("/access", (req, res) =>
     res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin || state.cities.some((c) => c.auth)), cities: openCities(),
       ...(showcase ? { boats: boats().map(u => ({ name: u.name, manual: manual(u) })) } : {}),
-      ...(showcase && localHost(req) ? { quickCode: DESK_CODE } : {}) }),
+      ...(showcase && (localHost(req) || options.remoteAdmin) ? { quickCode: DESK_CODE } : {}) }),
   );
   api.get("/pair", (_req, res) => {
     staff(res, true);
@@ -552,7 +552,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       })
       .parse(demoEntry ? { ...req.body, password: BOAT_CODE } : req.body);
     if (showcase) {
-      check(!b.setup && (!b.city || b.city === home.id) && (b.role === "operator" ? (demoEntry || b.name === PHONE_BOAT) : b.role === "admin" && localHost(req)),
+      check(!b.setup && (!b.city || b.city === home.id) && (b.role === "operator" ? (demoEntry || b.name === PHONE_BOAT) : b.role === "admin" && (localHost(req) || !!options.remoteAdmin)),
         "Open the Hyderabad control room on the host laptop.", 403);
     }
     const city = state.cities.find((c) => c.id === b.city) ?? state.cities[0];

@@ -1647,3 +1647,48 @@ form > .position {
   #map[data-near="far"] .land i svg { width: 13px; height: 13px; }
   #map[data-near="far"] .casepin { width: 26px; height: 26px; font-size: 12px; }
 }
+
+/* Admin shortcut on the resident page (top right): highlighted, with a hover lift. */
+.top-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.admin-link {
+  display: none;
+}
+body[data-role="resident"] .admin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-weight: 720;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  color: white;
+  text-decoration: none;
+  background: linear-gradient(135deg, var(--blue), var(--blue-dark));
+  box-shadow: 0 0 0 3px #eb4a1640, 0 4px 14px #1059b655;
+  animation: admin-glow 2.4s ease-in-out infinite;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+body[data-role="resident"] .admin-link:hover,
+body[data-role="resident"] .admin-link:focus-visible {
+  transform: translateY(-2px);
+  background: linear-gradient(135deg, var(--orange), #c83a0e);
+  box-shadow: 0 0 0 4px #eb4a1655, 0 8px 22px #eb4a1666;
+  animation: none;
+  outline: none;
+}
+@keyframes admin-glow {
+  0%, 100% { box-shadow: 0 0 0 3px #eb4a1640, 0 4px 14px #1059b655; }
+  50% { box-shadow: 0 0 0 6px #eb4a1626, 0 4px 18px #1059b677; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-role="resident"] .admin-link { animation: none; }
+}
+@media (max-width: 520px) {
+  body[data-role="resident"] .admin-link { height: 36px; padding: 0 13px; font-size: 14px; }
+}
