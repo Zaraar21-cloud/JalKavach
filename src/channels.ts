@@ -92,7 +92,10 @@ export class Channels {
     const hooked = ([sms && "sms", whatsapp && "whatsapp", call && "call"] as const).filter((x) => !!x);
     if (!hooked.length) return;
     for (const via of hooked) this.#set(via, { state: "wait", note: "Opening the public link" });
-    if (sms) this.#intake.connect("sms", (to, text) => this.#sms("messages", { textMessage: { text }, phoneNumbers: [to] }).then(() => {}));
+    if (sms) this.#intake.connect("sms", async (to, text) => {
+      const { id } = await this.#sms("messages", { textMessage: { text }, phoneNumbers: [to], priority: 100 });
+      setTimeout(() => void this.#sent(id), 25_000).unref();
+    });
     if (whatsapp) this.#intake.connect("whatsapp", (to, text, ask) => this.#whatsappSend(to, text, ask));
     const port = Number(e.HOOK_PORT || 3100);
     this.#server = this.hooks().listen(port, "127.0.0.1", () => void this.#open(port, hooked));
@@ -218,6 +221,14 @@ export class Channels {
     const { SMS_GATE_USER, SMS_GATE_PASSWORD } = this.#env;
     return this.#json("SMS", "https://api.sms-gate.app/3rdparty/v1/" + path, { method, body: body && JSON.stringify(body),
       headers: { Authorization: "Basic " + Buffer.from(SMS_GATE_USER!.trim() + ":" + SMS_GATE_PASSWORD!.trim()).toString("base64"), ...(body ? { "Content-Type": "application/json" } : {}) } });
+  }
+  /** Android can put the phone's app to sleep. The desk should know that answers are waiting there. */
+  async #sent(id: string) {
+    const m = await this.#sms("messages/" + encodeURIComponent(id)).catch(() => null);
+    if (!m || this.#stopped || this.#links.sms.state !== "on") return;
+    const note = m.state === "Pending" ? "Replies are waiting. Open SMS Gate on the phone" : m.state === "Failed" ? "The phone could not send a reply" : "";
+    if (note && note !== this.#links.sms.note) console.warn("sms: " + note);
+    this.#set("sms", { note });
   }
   #whatsapp(path: string, body?: object) {
     return this.#json("WhatsApp", "https://graph.facebook.com/" + (this.#env.WHATSAPP_VERSION || "v24.0") + "/" + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),

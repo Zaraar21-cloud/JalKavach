@@ -16,7 +16,8 @@ export function messagesPage({ list, links, only, setOnly, place, hide, openCase
   const todo = waiting(list), shown = only ? todo : list, on = links?.filter((l) => l.state === "on") ?? [];
   return [
     div("queue-head", h("h1", {}, "Messages"), button("Connect", "add", connect, "soft")),
-    links && div("linkline", links.map((l) => h("button", { type: "button", class: "link-" + l.state, title: VIA[l.via][0] + ": " + LINK[l.state], "aria-label": VIA[l.via][0] + ", " + LINK[l.state], onclick: connect }, icon(VIA[l.via][1], 22), h("i", {})))),
+    links && div("linkline", links.map((l) => h("button", { type: "button", class: "link-" + (l.state === "on" && l.note ? "wait" : l.state), title: VIA[l.via][0] + ": " + (l.note || LINK[l.state]), "aria-label": VIA[l.via][0] + ", " + (l.note || LINK[l.state]), onclick: connect }, icon(VIA[l.via][1], 22), h("i", {})))),
+    ...on.filter((l) => l.note).map((l) => div("notice caution", icon("warning", 20), l.note + ".")),
     list.length > 0 && h("div", { class: "filters", role: "group", "aria-label": "Show messages" },
       [[false, "All", list.length], [true, "Needs you", todo.length]].map(([k, t, n]) => h("button", { type: "button", class: only === k ? "current" : "", "aria-pressed": String(only === k), onclick: () => setOnly(k) }, t + " ", h("span", {}, n)))),
     !shown.length && div("empty", icon("sms", 36), h("h2", {}, list.length ? "Nothing needs you" : "No messages yet"),

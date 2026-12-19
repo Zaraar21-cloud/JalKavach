@@ -66,7 +66,7 @@ Phones allow the microphone and GPS only over https. Run `npm run link` once, th
 
 SMS, WhatsApp and phone calls need a public address. Some networks block the free link. A phone hotspot works. They use a separate port that serves nothing else.
 
-Place names come from `data/places-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts`. A name that fits two places is asked about, never guessed.
+Place names come from `data/places-hyderabad.json` and over 10,000 landmarks from `data/landmarks-hyderabad.json` (© OpenStreetMap contributors, ODbL), rebuilt with `node scripts/build-places.ts` and `node scripts/build-landmarks.ts`. A name that fits two places is asked about, never guessed.
 
 ## Cities and administrators
 

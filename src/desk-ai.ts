@@ -80,7 +80,7 @@ export async function assess(input: DeskInput, ai: AiGateway, cache: ItemCache |
   const pairs = cases.map((c, i): ReportPair => {
     const rule = byRule(c, raws[i], "at:" + c.id), g = read[i], notes: string[] = [];
     flags.set(c.id, notes);
-    if (c.approx) notes.push("Area only. The exact spot is not known yet.");
+    if (c.approx) notes.push((c.point.accuracy ?? 9999) < 300 ? "Near this landmark. The exact spot is not confirmed." : "Area only. The exact spot is not known yet.");
     if (c.atLeast) notes.push("The sender has not said how many people.");
     if (g.status !== "parsed") return { raw: raws[i], parsed: rule };
     if (!c.via && c.people && g.people_count && g.people_count !== c.people) notes.push("The message says " + g.people_count + " people, the form says " + c.people + ".");

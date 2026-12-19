@@ -199,11 +199,24 @@ test("two families who name the same area stay two rescues until a person joins 
 });
 
 test("place words: spelling slips are fine, guesses between places are not", () => {
-  for (const [words, name] of [["Chadar ghat bridge", "Chaderghat"], ["attapoor", "Attapur"], ["toli chowky", "Tolichowki"], ["near MGBS bus stand", "MGBS"], ["చాదర్‌ఘాట్", "Chaderghat"]]) assert.equal(places.find(words)?.name, name, words);
-  for (const words of ["Sai Nagar", "Krishna Nagar", "Ramanthapur", "my house", "", "Moon base"]) assert.equal(places.find(words), null, words);
+  for (const [words, name] of [["Chadar ghat bridge", "Chader Ghat Bridge"], ["chadarghat", "Chaderghat"], ["attapoor", "Attapur"], ["toli chowky", "Tolichowki"], ["near MGBS", "MGBS"], ["చాదర్‌ఘాట్", "Chaderghat"]]) assert.equal(places.find(words)?.name, name, words);
+  for (const words of ["Sai Nagar", "Krishna Nagar", "my house", "", "Moon base", "Government school", "Hanuman temple", "Apollo hospital", "KFC", "Ramesh house", "St Marys school"]) assert.equal(places.find(words), null, words);
   assert.equal(places.find("Sai Nagar", "Uppal")?.name, "Uppal");
   assert.deepEqual(written("see https://maps.google.com/?q=17.3801,78.4867"), { lat: 17.3801, lng: 78.4867 });
   assert.equal(written("call 9848012345"), null);
+});
+
+test("landmarks are found by the name people use, and the area decides between branches", () => {
+  const at = (words: string, area = "") => { const k = places.find(words, area)!; return [k.name, k.radius]; };
+  for (const [words, area] of [["Sreenidhi Institute of Science and Technology", "Ghatkesar"], ["srinidhi college", ""], ["Sreenidhi Institute of Science and Technology road", "Rithik boys hostel, Shiva deluxe hostel, Yamnampet, Ghatkesar"]])
+    assert.deepEqual(at(words, area), ["Sreenidhi Institute of Science and Technology", 250], words);
+  assert.deepEqual(at("Yashoda hospital", "Malakpet"), at("Yashoda Hospital Malakpet"));
+  assert.deepEqual(at("Osmania hospital"), ["Osmania General Hospital", 250]);
+  assert.deepEqual(at("KFC", "Dilsukhnagar"), ["KFC, Dilsukh Nagar", 500]);
+  assert.deepEqual(at("Malakpet"), ["Malakpet", 400], "an area is not its railway station");
+  assert.deepEqual(at("Malakpet metro station"), ["Malakpet", 250]);
+  assert.equal(at("Rithik boys hostel", "Ghatkesar")[1], 1500, "an unknown building leaves the area");
+  assert.equal(at("Yashoda hospital", "Ghatkesar")[0], "Ghatkesar", "a branch far from the named area is not used");
 });
 
 test("public replies never repeat a place or a rescue", () => {
