@@ -13,8 +13,8 @@ type Line = Exclude<Need, null> | "what" | "silent" | "wait" | "unsure" | "bye" 
 const lines: Record<Line, Record<Lang, string>> = {
   what: { en: "Tell me where you are, how many people need help, and how deep the water is.", hi: "बताइए आप कहाँ हैं, कितने लोगों को मदद चाहिए, और पानी कितना गहरा है।", te: "మీరు ఎక్కడ ఉన్నారు, ఎంత మందికి సహాయం కావాలి, నీరు ఎంత లోతుగా ఉంది, చెప్పండి." },
   place: { en: "Where are you? Say your area, and a landmark near you.", hi: "आप कहाँ हैं? अपना इलाका और पास की कोई पहचान वाली जगह बताइए।", te: "మీరు ఎక్కడ ఉన్నారు? మీ ప్రాంతం, దగ్గరలోని గుర్తు చెప్పండి." },
-  people: { en: "How many people need help?", hi: "कितने लोगों को मदद चाहिए?", te: "ఎంత మందికి సహాయం కావాలి?" },
-  depth: { en: "How deep is the water? Ankle, knee, waist, or chest?", hi: "पानी कितना गहरा है? टखने, घुटने, कमर, या छाती तक?", te: "నీరు ఎంత లోతుగా ఉంది? చీలమండ, మోకాలు, నడుము, లేదా ఛాతీ వరకా?" },
+  people: { en: "How many people need help? Say the number, or press it on the keypad.", hi: "कितने लोगों को मदद चाहिए? संख्या बोलिए, या कीपैड पर दबाइए।", te: "ఎంత మందికి సహాయం కావాలి? సంఖ్య చెప్పండి, లేదా కీప్యాడ్‌పై నొక్కండి." },
+  depth: { en: "How deep is the water? Say it, or press 1 for ankle, 2 for knee, 3 for waist, 4 for chest.", hi: "पानी कितना गहरा है? बोलिए, या दबाइए: टखने तक 1, घुटने तक 2, कमर तक 3, छाती तक 4।", te: "నీరు ఎంత లోతుగా ఉంది? చెప్పండి, లేదా నొక్కండి: చీలమండ 1, మోకాలు 2, నడుము 3, ఛాతీ 4." },
   landmark: { en: "Which street, building or landmark are you closest to?", hi: "आप किस गली, इमारत या पहचान वाली जगह के सबसे पास हैं?", te: "మీరు ఏ వీధి, భవనం, లేదా గుర్తుకు దగ్గరగా ఉన్నారు?" },
   again: { en: "This line is only for floods. Is anyone in danger from water? Tell me where.", hi: "यह लाइन केवल बाढ़ के लिए है। क्या किसी को पानी से खतरा है? बताइए कहाँ।", te: "ఈ లైన్ వరదల కోసం మాత్రమే. నీటి వల్ల ఎవరికైనా ప్రమాదం ఉందా? ఎక్కడో చెప్పండి." },
   silent: { en: "I did not hear you.", hi: "मुझे आपकी आवाज़ नहीं आई।", te: "మీ మాట వినపడలేదు." },
@@ -32,17 +32,21 @@ const xml = (s: string) => s.replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) +
 const speak = (lang: Lang, ...text: string[]) => '<Say language="' + VOICE[lang][0] + '" voice="' + VOICE[lang][1] + '">' + xml(text.join(" ")) + "</Say>";
 const reply = (...parts: string[]) => '<?xml version="1.0" encoding="UTF-8"?><Response>' + parts.join("") + "</Response>";
 
-type Live = { who: string; lang: Lang | null; steps: number; quiet: number; asked: Partial<Record<Line, number>>; now: Line; thinking?: Promise<void>; until: number };
+// Twilio returned no speech at all with a fixed pause length, and heard the same caller with an
+// automatic one. The first choice did best on a real call. After a silence the other one listens.
+const EARS: Record<Lang, [string, string]> = { en: [' speechModel="deepgram_nova-3"', ""], hi: ["", ""], te: ["", ""] };
+const DEPTHS = ["", "ankle deep", "knee deep", "waist deep", "chest deep"];
+
+type Live = { who: string; lang: Lang | null; steps: number; quiet: number; ear: 0 | 1; words: boolean; asked: Partial<Record<Line, number>>; now: Line; thinking?: Promise<void>; until: number };
+type Desk = Pick<Intake, "receive" | "needs" | "missed">;
 export class Calls {
   #live = new Map<string, Live>();
-  #intake: Pick<Intake, "receive" | "needs">;
+  #intake: Desk;
   #demo: boolean;
-  #hints: string;
   #wait: number;
-  constructor(intake: Pick<Intake, "receive" | "needs">, demo: boolean, places: string[], wait = THINK_MS) {
+  constructor(intake: Desk, demo: boolean, wait = THINK_MS) {
     this.#intake = intake;
     this.#demo = demo;
-    this.#hints = xml(places.slice(0, 150).join(", "));
     this.#wait = wait;
   }
 
@@ -54,7 +58,7 @@ export class Calls {
     let c = this.#live.get(sid);
     if (!c) {
       if (this.#live.size >= 20) return reply(speak("en", last.real.en), "<Hangup/>");
-      c = { who: String((/^outbound/.test(String(b.Direction)) ? b.To : b.From) ?? sid), lang: null, steps: 0, quiet: 0, asked: {}, now: "what", until: now + KEEP_MS };
+      c = { who: String((/^outbound/.test(String(b.Direction)) ? b.To : b.From) ?? sid), lang: null, steps: 0, quiet: 0, ear: 0, words: false, asked: {}, now: "what", until: now + KEEP_MS };
       this.#live.set(sid, c);
       return reply('<Gather input="dtmf" numDigits="1" timeout="5" actionOnEmptyResult="true" method="POST" action="' + xml(next) + '">' +
         speak("en", "This is the automated JalKavach flood line. For English, press 1.") + speak("hi", "हिन्दी के लिए 2 दबाइए।") + speak("te", "తెలుగు కోసం 3 నొక్కండి.") + "</Gather>");
@@ -64,10 +68,17 @@ export class Calls {
       c.lang = ({ 2: "hi", 3: "te" } as Record<string, Lang>)[String(b.Digits)] ?? "en";
       return this.#ask(c, "what", next);
     }
-    const heard = String(b.SpeechResult ?? "").trim().slice(0, 1000);
+    const pressed = String(b.Digits ?? "").replace(/\D/g, "").slice(0, 3), key = !pressed ? "" : c.now === "people" ? Number(pressed) + " people" : c.now === "depth" ? (DEPTHS[Number(pressed)] ?? "") : "";
+    const heard = key || String(b.SpeechResult ?? "").trim().slice(0, 1000);
+    // What was said is never logged, only whether anything arrived.
+    if (!c.thinking) console.log("Call, step " + c.steps + " (" + c.now + "): " + (key ? "keypad" : heard ? heard.split(/\s+/).length + " words, confidence " + Number(b.Confidence ?? 0).toFixed(2) : "nothing heard"));
     if (!c.thinking) {
-      if (!heard) return ++c.quiet > 1 ? this.#end(sid, c) : this.#ask(c, c.now, next, "silent");
+      if (!heard) {
+        c.ear = c.ear ? 0 : 1;
+        return ++c.quiet > 2 ? this.#end(sid, c) : this.#ask(c, c.now, next, "silent");
+      }
       c.quiet = 0;
+      c.words = true;
       const answer = c.now === "what" || c.now === "again" ? heard : "(Asked: " + lines[c.now].en + ") " + heard;
       c.thinking = this.#intake.receive({ via: "call", id: sid + ":" + c.steps, from: c.who, to: c.who, text: answer });
     }
@@ -83,12 +94,14 @@ export class Calls {
     const lang = c.lang!;
     c.now = line;
     c.asked[line] = (c.asked[line] ?? 0) + 1;
-    return reply('<Gather input="speech" speechTimeout="2" timeout="7" actionOnEmptyResult="true" language="' + VOICE[lang][0] + '" hints="' + this.#hints + '" method="POST" action="' + xml(next) + '">' +
+    const keypad = line === "people" ? 'input="dtmf speech" finishOnKey="#"' : line === "depth" ? 'input="dtmf speech" numDigits="1"' : 'input="speech"';
+    return reply("<Gather " + keypad + ' speechTimeout="auto" timeout="7" actionOnEmptyResult="true" language="' + VOICE[lang][0] + '"' + EARS[lang][c.ear] + ' method="POST" action="' + xml(next) + '">' +
       speak(lang, ...(before ? [lines[before][lang]] : []), lines[line][lang]) + "</Gather>");
   }
   #end(sid: string, c: Live): string {
     this.#live.delete(sid);
-    const lang = c.lang!, left = this.#intake.needs("call", c.who);
+    if (!c.words) this.#intake.missed("call", sid, c.who);
+    const lang = c.lang!, left = c.words ? this.#intake.needs("call", c.who) : ["again"];
     return reply(speak(lang, lines[left.includes("again") ? "person" : left.includes("place") ? "lost" : "bye"][lang], last[this.#demo ? "demo" : "real"][lang]), "<Hangup/>");
   }
 }

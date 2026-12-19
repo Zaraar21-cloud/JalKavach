@@ -204,10 +204,11 @@ test("webhooks refuse unsigned calls, and bank and login texts are dropped unrea
   const got: Incoming[] = [], calls: { url: string; body: any }[] = [];
   const fake = (async (url: string, init: any) => { calls.push({ url, body: init.body && JSON.parse(init.body) }); return Response.json(init.method === "POST" ? { id: "hook-1" } : []); }) as unknown as typeof fetch;
   const channels = new Channels({ SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", WHATSAPP_APP_SECRET: "app", WHATSAPP_VERIFY: "check-me", WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_ID: "1", PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" },
-    { receive: async (m) => void got.push(m), connect: () => {} }, fake);
+    { receive: async (m) => void got.push(m), connect: () => {}, talking: () => talking }, fake);
   channels.start();
   t.after(() => channels.stop());
   while (!calls.some((c) => c.body)) await new Promise((r) => setTimeout(r, 5));
+  let talking = false;
   const path = new URL(calls.find((c) => c.body)!.body.url).pathname, url = await listen(channels.hooks());
   const post = (to: string, body: unknown, headers = {}) => fetch(url + to, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }).then((r) => r.status);
   const sms = (sender: string, message: string) => ({ event: "sms:received", payload: { messageId: sender + message, sender, message } });
@@ -215,8 +216,13 @@ test("webhooks refuse unsigned calls, and bank and login texts are dropped unrea
   assert.equal(await post(path, sms("AD-HDFCBK", "Rs 500 spent")), 204);
   assert.equal(await post(path, sms("+919800000003", "Your OTP is 1234")), 204);
   assert.equal(got.length, 0);
-  assert.equal(await post(path, sms("+91 98000 00002", "help at golnaka")), 204);
-  assert.deepEqual([got[0].via, got[0].from], ["sms", "+919800000002"]);
+  assert.equal(await post(path, sms("+919800000002", "Are you coming for lunch?")), 204);
+  assert.equal(got.length, 0, "a private text is never used");
+  assert.equal(await post(path, sms("+91 98000 00002", "flood: help at golnaka")), 204);
+  assert.deepEqual([got[0].via, got[0].from, got[0].text], ["sms", "+919800000002", "help at golnaka"]);
+  talking = true;
+  await post(path, sms("+919800000002", "4 people"));
+  assert.equal(got.pop()!.text, "4 people", "an answer needs no keyword");
 
   const body = { entry: [{ changes: [{ value: { messages: [{ id: "w1", from: "919800000004", timestamp: "1800000000", type: "location", location: { latitude: 17.4, longitude: 78.5 } }] } }] }] };
   assert.equal(await post("/hooks/whatsapp", body), 404);

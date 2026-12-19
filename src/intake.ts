@@ -203,6 +203,18 @@ export class Intake {
     }
   }
 
+  /** Whether this sender is already in a conversation with the desk. */
+  talking(via: Via, from: string): boolean {
+    const t = this.#host.state().threads?.[digest(via + ":" + from)];
+    return !!t && Date.now() - t.at < TALK_MS;
+  }
+  /** A call with nothing understood still shows on the desk, so somebody can ring back. */
+  missed(via: Via, id: string, from: string) {
+    const { note, home } = this.#host, key = digest(via + ":" + from);
+    note((d) => {
+      d.messages = [...(d.messages ?? []), { id: digest(via + ":missed:" + id), thread: key, via, city: home, at: Date.now(), kind: "text" as const, text: "Somebody called, but nothing was heard.", state: "check" as const }].slice(-KEEP);
+    });
+  }
   /** For a phone call, where the next question has to be asked straight away. */
   needs(via: Via, from: string): Exclude<Need, null>[] {
     const key = digest(via + ":" + from), open = this.#open(key), c = open && this.#case(open);

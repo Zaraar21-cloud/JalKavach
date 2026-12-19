@@ -32,7 +32,7 @@ const lan = demo && Object.entries(networkInterfaces())
   .find((entry) => entry.family === "IPv4" && !entry.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(entry.address));
 const showcase: { phoneOrigin: string | null } = { phoneOrigin: lan ? "http://" + lan.address + ":" + port : null };
 const app = operations(demo ? { file, showcase, ai, reader, voice } : { file, adminKey: process.env.JALKAVACH_ADMIN_KEY, localSetup, ai, reader, voice });
-const channels = (app.locals.channels = new Channels(process.env, app.locals.intake, fetch, voice && speaker(voice.key), { demo, places: app.locals.places }));
+const channels = (app.locals.channels = new Channels(process.env, app.locals.intake, fetch, voice && speaker(voice.key), { demo }));
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void channels.stop().finally(() => process.exit(0)));
 app.listen(port, host, () => {
   console.log("JalKavach listening on", host, port, ai ? "with Gemini" : "without a Gemini key, using rules");

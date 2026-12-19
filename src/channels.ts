@@ -12,7 +12,7 @@ import { openLink } from "./tunnel.ts";
 
 export type Link = { via: Via; state: "off" | "wait" | "on" | "down"; note: string; url?: string };
 type Env = Record<string, string | undefined>;
-type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs">>;
+type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs" | "missed" | "talking">>;
 type Get = typeof fetch;
 const MAX_MEDIA = 8_000_000;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
@@ -38,8 +38,8 @@ export class Channels {
   #calls: Calls;
   #rang = 0;
 
-  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean; places: string[] } = { demo: true, places: [] }) {
-    this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [] }, about.demo, about.places);
+  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean } = { demo: true }) {
+    this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [], missed: (via, id, from) => intake.missed?.(via, id, from) }, about.demo);
     this.#speak = speak;
     this.#env = env;
     this.#intake = intake;
@@ -236,11 +236,17 @@ export class Channels {
       if (!e.SMS_GATE_USER || !same(String(req.params.secret), this.#secret) || !signed) return void res.sendStatus(404);
       const m = text.safeParse(req.body);
       res.sendStatus(204);
+      // The phone may be somebody's own. A text is only used when it starts with the keyword, or when
+      // its sender is already talking to the desk. Everything else is dropped here: not stored, not read.
+      const word = e.SMS_KEYWORD?.trim() || "FLOOD";
       const from = (m.data?.payload.sender ?? m.data?.payload.phoneNumber ?? "").replace(/[\s()-]/g, "");
       // Banks, shops and login codes come from names and short numbers. They are dropped unread.
       if (!m.success || !/^\+?\d{10,15}$/.test(from) || /\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return;
+      const body = m.data.payload.message.trim(), called = word.toLowerCase() === "off" || body.toLowerCase().startsWith(word.toLowerCase());
+      if (!called && !this.#intake.talking?.("sms", from)) return;
+      const said = called && word.toLowerCase() !== "off" ? body.slice(word.length).replace(/^[\s:,.-]+/, "") : body;
       const at = Date.parse(m.data.payload.receivedAt ?? "");
-      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: m.data.payload.message, ...(at ? { at } : {}) });
+      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: said || "hello", ...(at ? { at } : {}) });
     });
     app.get("/hooks/whatsapp", (req, res) => {
       if (e.WHATSAPP_VERIFY && req.query["hub.mode"] === "subscribe" && same(String(req.query["hub.verify_token"]), e.WHATSAPP_VERIFY.trim())) return void res.type("text").send(String(req.query["hub.challenge"]).replace(/\D/g, ""));
@@ -280,7 +286,7 @@ export class Channels {
       if (sms) try {
         for (const old of await this.#sms("webhooks")) if (String(old.url).includes("/hooks/sms/")) await this.#sms("webhooks/" + encodeURIComponent(old.id), undefined, "DELETE");
         this.#smsHook = (await this.#sms("webhooks", { url: link + "/hooks/sms/" + this.#secret, event: "sms:received" })).id;
-        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") } : {}) });
+        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "off" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {}) });
       } catch (error) {
         this.#set("sms", { state: "down", note: (error as { status?: number }).status === 401 ? "The username or password was not accepted" : (error as Error).message });
       }

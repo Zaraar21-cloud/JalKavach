@@ -14,16 +14,16 @@ function desk(t: TestContext, ...answers: Partial<Read>[]) {
   const ai = { generateJson: async (req: any) => req.schema.parse({ ...blank, ...answers.shift() }), embed: async () => [], stats: () => ({ live_calls: 0, failures: 0, last_model: null, degraded: false }) } as AiGateway;
   const app = operations({ file: ":memory:", reader: ai, adminKey: "owner-passphrase-1", random: () => 0 });
   t.after(() => app.locals.close());
-  return { app, intake: app.locals.intake as Intake, places: app.locals.places as string[] };
+  return { app, intake: app.locals.intake as Intake };
 }
 
 test("a call asks only for what is missing, and the report is on the desk before it ends", async (t) => {
-  const { app, intake, places } = desk(t, { people: 4 }, { place: "Chaderghat", people: 4 }, { place: "Chaderghat", people: 4, depth: "chest", priority: "critical" }, { place: "Chaderghat", people: 4, depth: "chest" });
-  const calls = new Calls(intake, true, places), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, Direction: "outbound-api", From: "+15005550006", To: me, ...extra }, "https://x.example/next");
+  const { app, intake } = desk(t, { people: 4 }, { place: "Chaderghat", people: 4 }, { place: "Chaderghat", people: 4, depth: "chest", priority: "critical" }, { place: "Chaderghat", people: 4, depth: "chest" });
+  const calls = new Calls(intake, true), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, Direction: "outbound-api", From: "+15005550006", To: me, ...extra }, "https://x.example/next");
   assert.match(await say({}), /press 1.*2 दबाइए.*3 నొక్కండి/s);
   const first = await say({ Digits: "1" });
   assert.match(first, /Tell me where you are/);
-  assert.match(first, /hints="[^"]*Chaderghat/);
+  assert.match(first, /speechTimeout="auto"/, "a fixed pause made Twilio return silence on a real call");
   assert.match(await say({ SpeechResult: "we are four people on the roof" }), /Where are you\?/);
   assert.equal(intake.needs("call", me)[0], "place");
   assert.match(await say({ SpeechResult: "charter ghat" }), /How deep is the water/);
@@ -43,7 +43,7 @@ test("a call asks only for what is missing, and the report is on the desk before
 test("Telugu and Hindi callers are heard and answered in their language", async (t) => {
   const { intake } = desk(t);
   for (const [Digits, code, words] of [["2", "hi-IN", /बताइए/], ["3", "te-IN", /చెప్పండి/]] as const) {
-    const calls = new Calls(intake, false, []), CallSid = sid();
+    const calls = new Calls(intake, false), CallSid = sid();
     await calls.step({ CallSid, From: me }, "n");
     const ask = await calls.step({ CallSid, From: me, Digits }, "n");
     assert.match(ask, words);
@@ -52,21 +52,26 @@ test("Telugu and Hindi callers are heard and answered in their language", async 
 });
 
 test("silence, a slow reading and an endless call all finish politely within Twilio's ten steps", async () => {
-  const fake = (needs: Exclude<Need, null>[], ms = 0) => ({ receive: () => new Promise<void>((r) => setTimeout(r, ms)), needs: () => needs });
-  const quiet = new Calls(fake(["again"]), false, []), a = { CallSid: sid(), From: me };
+  const missed: string[] = [];
+  const fake = (needs: Exclude<Need, null>[], ms = 0) => ({ receive: () => new Promise<void>((r) => setTimeout(r, ms)), needs: () => needs, missed: (_via: string, id: string) => void missed.push(id) });
+  const quiet = new Calls(fake(["again"]), false), a = { CallSid: sid(), From: me };
   await quiet.step(a, "n");
   await quiet.step(a, "n");
-  assert.match(await quiet.step(a, "n"), /I did not hear you/);
+  const second = await quiet.step({ ...a, Digits: "" }, "n");
+  assert.match(second, /I did not hear you/);
+  assert.ok(!second.includes("deepgram"), "another listener takes over after a silence");
+  assert.match(await quiet.step(a, "n"), /deepgram.*I did not hear you/s);
   assert.match(await quiet.step(a, "n"), /Someone at the desk.*1 1 2.*<Hangup/s);
+  assert.deepEqual(missed, [a.CallSid]);
 
-  const slow = new Calls(fake(["people"], 60), false, [], 20), b = { CallSid: sid(), From: me };
+  const slow = new Calls(fake(["people"], 60), false, 20), b = { CallSid: sid(), From: me };
   await slow.step(b, "n");
   await slow.step(b, "n");
   assert.match(await slow.step({ ...b, SpeechResult: "help" }, "n"), /One moment.*<Redirect method="POST">n<\/Redirect>/s);
   await new Promise((r) => setTimeout(r, 60));
   assert.match(await slow.step(b, "n"), /How many people/);
 
-  const endless = new Calls(fake(["place", "people", "depth"]), false, []), d = { CallSid: sid(), From: me };
+  const endless = new Calls(fake(["place", "people", "depth"]), false), d = { CallSid: sid(), From: me };
   let steps = 0, out = await endless.step(d, "n");
   while (!out.includes("<Hangup/>")) { out = await endless.step({ ...d, SpeechResult: "hello" }, "n"); steps++; }
   assert.ok(steps <= 9, String(steps));
@@ -96,9 +101,25 @@ test("the desk can ring only the number in .env, and the call address needs its 
   assert.ok((await good.text()).includes("https://hooks.example" + path));
 });
 
+test("a call with nothing heard still shows on the desk, and the keypad can answer", async (t) => {
+  const { app, intake } = desk(t, { place: "Golnaka" }, { people: 12, about: "question" }, { depth: "waist", about: "question" });
+  const calls = new Calls(intake, true), first = { CallSid: sid(), From: "+919800000001" }, second = { CallSid: sid(), From: me };
+  for (let i = 0, out = ""; !out.includes("<Hangup/>") && i < 9; i++) out = await calls.step(first, "n");
+  const admin = await login(app);
+  assert.deepEqual((await admin("desk")).messages.map((m: any) => [m.via, m.state, m.text]), [["call", "check", "Somebody called, but nothing was heard."]]);
+  await calls.step(second, "n");
+  await calls.step({ ...second, Digits: "1" }, "n");
+  assert.match(await calls.step({ ...second, SpeechResult: "help near golnaka" }, "n"), /input="dtmf speech" finishOnKey="#".*How many people/s);
+  assert.match(await calls.step({ ...second, Digits: "12" }, "n"), /numDigits="1".*press 1 for ankle/s);
+  await calls.step({ ...second, Digits: "3" }, "n");
+  const [c] = (await admin("desk")).cases;
+  assert.deepEqual([c.place, c.people, c.depth], ["Golnaka", 12, "waist"]);
+  assert.match(c.details, /12 people[\s\S]*waist deep/);
+});
+
 test("somebody who cannot say where they are still leaves a report, and is told why no crew can come yet", async (t) => {
   const { app, intake } = desk(t, { people: 2 }, {}, {}, { depth: "waist" });
-  const calls = new Calls(intake, true, []), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, From: me, ...extra }, "n");
+  const calls = new Calls(intake, true), CallSid = sid(), say = (extra: object) => calls.step({ CallSid, From: me, ...extra }, "n");
   await say({});
   await say({ Digits: "1" });
   let out = await say({ SpeechResult: "two of us need help" });

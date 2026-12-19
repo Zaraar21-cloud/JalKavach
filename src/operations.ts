@@ -339,7 +339,6 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     demo: !!showcase,
   }, options.reader ?? null, places);
   app.locals.intake = intake;
-  app.locals.places = places.names;
   const demoOn = (city: string) => city === home.id && (!!state.demo?.on || state.cases.some((c) => c.demo && !c.closed));
   const openCities = () => state.cities.map(({ auth, ready, ...c }) => c);
 

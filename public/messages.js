@@ -52,7 +52,7 @@ export async function connectDialog(api, notify) {
     codes.length > 0 && h("p", {}, "Scan, then say where you are, how many people and how deep the water is."),
     codes.length > 0 && div("pair-grid" + (codes.length === 1 ? " single" : ""), codes.map((l) => h("section", {}, h("h3", {}, VIA[l.via][0]),
       h("img", { src: l.qr, alt: "QR code for " + VIA[l.via][0], width: 198, height: 198 }),
-      h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:)/, "")), h("small", {}, LINK[l.state])))),
+      h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.url.replace(/^(https:\/\/|sms:)|\?.*$/g, "")), h("small", {}, l.via === "sms" && l.url.includes("body=") ? "Start with " + decodeURIComponent(l.url.split("body=")[1]).trim() : LINK[l.state])))),
     h("ul", { class: "linklist" }, rest.map((l) => h("li", {}, icon(VIA[l.via][1], 21), h("strong", {}, VIA[l.via][0]), l.via === "call" && l.state === "on" ? button("Call my phone", "call", () => ring(api, notify), "soft") : h("small", {}, l.state === "on" ? LINK.on : l.note || LINK[l.state])))));
   document.body.append(box);
   box.addEventListener("close", () => box.remove());
