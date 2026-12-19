@@ -60,8 +60,10 @@ export class Channels {
   #calls: Calls;
   #demo: boolean;
   #rang = new Map<string, number>();
+  #again = 8000;
 
-  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean } = { demo: true }) {
+  constructor(env: Env, intake: Inbox, get: Get = fetch, speak: Speak | null = null, about: { demo: boolean; again?: number } = { demo: true }) {
+    this.#again = about.again ?? this.#again;
     this.#calls = new Calls({ receive: (m) => intake.receive(m), needs: (via, from) => intake.needs?.(via, from) ?? [], missed: (via, id, from) => intake.missed?.(via, id, from) }, about.demo);
     this.#speak = speak;
     this.#demo = about.demo;
@@ -254,14 +256,26 @@ export class Channels {
   /** Rings the desk's own phone, or somebody who just asked for a call by text. */
   async ring(to = this.#env.TWILIO_CALL_TO?.replace(/[\s()-]/g, "")): Promise<void> {
     if (!to || !/^\+\d{10,15}$/.test(to)) throw Error("Add TWILIO_CALL_TO with your phone number, starting with +91.");
-    if (this.#links.call.state !== "on") throw Error(this.#links.call.note || "Calls are not ready.");
+    // Without a link Twilio has nobody to ask what to say. With one, try even if the last check failed.
+    if (!this.#link || this.#links.call.state === "off" || /not accepted/.test(this.#links.call.note)) throw Error(this.#links.call.note || "Calls are not ready.");
     const now = Date.now();
     for (const [k, at] of this.#rang) if (now - at > 3_600_000) this.#rang.delete(k);
     if (now - (this.#rang.get(to) ?? 0) < 20_000) throw Error("A call was just started. Wait a moment.");
     if (this.#rang.size >= 15) throw Error("Too many calls this hour.");
     this.#rang.set(to, now);
     // A trial account refuses every other setting, even the default request method.
-    await this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
+    const place = () => this.#twilio("/Calls.json", { To: to, From: this.#env.TWILIO_NUMBER!.replace(/[\s()-]/g, ""), Url: this.#link + "/hooks/call/" + this.#secret });
+    for (let left = 3; ; left--)
+      try {
+        await place();
+        return;
+      } catch (error) {
+        if (!/no connection/.test((error as Error).message) || left === 1) {
+          this.#rang.delete(to); // it never rang, so they may ask again at once
+          throw error;
+        }
+        await wait(this.#again / 2);
+      }
   }
 
   /** The only routes a public link can reach. Every request must prove where it came from. */
@@ -330,22 +344,41 @@ export class Channels {
   /** A public https address for the hooks server. Cloudflare's quick link is free and needs no account. */
   async #open(port: number, hooked: ("sms" | "whatsapp" | "call")[]) {
     const [sms, whatsapp, call] = [hooked.includes("sms"), hooked.includes("whatsapp"), hooked.includes("call")];
-    const down = (note: string) => { for (const via of hooked) this.#set(via, { state: "down", note }); };
+    const down = (note: string) => {
+      this.#link = "";
+      for (const via of hooked) this.#set(via, { state: "down", note });
+    };
+    // Right after a change of network the first tries often fail. Keep at it until the service answers,
+    // the key turns out to be wrong, or a newer link takes over.
+    const keep = async (via: "sms" | "call", link: string, work: () => Promise<Partial<Link>>) => {
+      while (!this.#stopped && this.#link === link) {
+        try {
+          const now = await work();
+          if (this.#link === link) this.#set(via, { state: "on", note: "", ...now });
+          return;
+        } catch (error) {
+          const { status, message } = error as Error & { status?: number }, wrong = status === 401 || (via === "call" && status === 404);
+          this.#set(via, { state: "down", note: wrong ? (via === "sms" ? "The username or password was not accepted" : "The account SID or auth token was not accepted") : message + ". Trying again" });
+          if (wrong) return;
+          await wait(this.#again);
+        }
+      }
+    };
     const ready = async (link: string) => {
       this.#link = link;
-      if (call) await this.#twilio(".json").then(() => this.#set("call", { state: "on", note: "", url: "tel:" + this.#env.TWILIO_NUMBER!.replace(/[^+\d]/g, ""), hook: link + "/hooks/call/" + this.#secret }), (error: Error & { status?: number }) =>
-        this.#set("call", { state: "down", note: error.status === 401 || error.status === 404 ? "The account SID or auth token was not accepted" : error.message }));
       if (whatsapp) {
         this.#set("whatsapp", { state: "on", note: "", ...(this.#env.WHATSAPP_NUMBER ? { url: "https://wa.me/" + this.#env.WHATSAPP_NUMBER.replace(/\D/g, "") } : {}) });
         console.log("WhatsApp callback URL: " + link + "/hooks/whatsapp");
       }
-      if (sms) try {
+      if (call) void keep("call", link, async () => {
+        await this.#twilio(".json");
+        return { url: "tel:" + this.#env.TWILIO_NUMBER!.replace(/[^+\d]/g, ""), hook: link + "/hooks/call/" + this.#secret };
+      });
+      if (sms) void keep("sms", link, async () => {
         for (const old of await this.#sms("webhooks")) if (String(old.url).includes("/hooks/sms/")) await this.#sms("webhooks/" + encodeURIComponent(old.id), undefined, "DELETE");
         this.#smsHook = (await this.#sms("webhooks", { url: link + "/hooks/sms/" + this.#secret, event: "sms:received" })).id;
-        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "all" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {}) });
-      } catch (error) {
-        this.#set("sms", { state: "down", note: (error as { status?: number }).status === 401 ? "The username or password was not accepted" : (error as Error).message });
-      }
+        return this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "all" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {};
+      });
     };
     if (this.#env.PUBLIC_HOOK_URL) return ready(this.#env.PUBLIC_HOOK_URL.trim().replace(/\/$/, ""));
     this.#tunnel = openLink(port, { ready: (url) => void ready(url), down });

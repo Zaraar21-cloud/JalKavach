@@ -105,6 +105,25 @@ test("the desk can ring only the number in .env, and the call address needs its 
   assert.ok((await good.text()).includes("https://hooks.example" + path));
 });
 
+test("a lost connection after a change of network does not switch calls or texts off", async (t) => {
+  let fails = 5;
+  const rang: string[] = [], get = (async (url: string, init: any) => {
+    if (fails-- > 0) throw Error("network");
+    if (url.endsWith("/Calls.json")) rang.push(init.body.get("To"));
+    return Response.json(url.endsWith("/webhooks") && init.method === "GET" ? [] : { id: "x" });
+  }) as unknown as typeof fetch, log = console.log;
+  console.log = () => {};
+  t.after(() => { console.log = log; });
+  const channels = new Channels({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "hidden", TWILIO_NUMBER: "+15005550006", TWILIO_CALL_TO: me, SMS_GATE_USER: "u", SMS_GATE_PASSWORD: "p", PUBLIC_HOOK_URL: "https://hooks.example", HOOK_PORT: "0" }, { receive: async () => {}, connect: () => {}, needs: () => [] }, get, null, { demo: true, again: 10 });
+  channels.start();
+  t.after(() => channels.stop());
+  for (let i = 0; i < 200 && !channels.list().filter((l) => ["call", "sms"].includes(l.via)).every((l) => l.state === "on"); i++) await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(channels.list().filter((l) => ["call", "sms"].includes(l.via)).map((l) => [l.state, l.note]), [["on", ""], ["on", ""]]);
+  fails = 2;
+  await channels.ring();
+  assert.deepEqual(rang, [me], "the call itself is tried again too");
+});
+
 test("texting CALL rings the sender back, and an unverified phone is told to write instead", async (t) => {
   const rang: string[] = [], texts: any[] = [], got: unknown[] = [];
   const get = (async (url: string, init: any) => {
