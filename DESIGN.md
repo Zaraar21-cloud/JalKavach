@@ -1,6 +1,8 @@
 # JalKavach design
 
-The map stays in place as the user changes tasks. A narrow task panel sits to the left on desktop. On a phone the map fills the upper half and a scrollable sheet holds the current task. Each role has a dedicated page without role navigation. Pin selection expands the phone map. Users can expand the map from any page, pan it and select its centre.
+The administrator desk opens on Dashboard. The map fills 40% of the screen beside that panel. The report rings, the priority counts and the top critical reports sit below it. Each number or card opens the matching list or report in Emergencies. Dashboard, Emergencies, Messages, Fleet, Relief and Activity are tabs in a panel on the left, above the crew totals. On a phone they are a strip below the map.
+
+On every other page the map stays in place as the user changes tasks. A narrow task panel sits to the left on desktop. On a phone the map fills the upper half and a scrollable sheet holds the current task. Each role has a dedicated page without role navigation. Pin selection expands the phone map. Users can expand the map from any page, pan it and select its centre.
 
 The Sreenidhi, Musi and city views share one local map style. Keep the information button available after attribution collapses. Flood shading summarises open reports in coarse areas. The legend distinguishes report density from observed depth. Never infer depth from urgency or fill empty cells with sample data.
 

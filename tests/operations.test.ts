@@ -130,6 +130,12 @@ test("8-seat boat picks up four and reroutes, with double booking and stale boar
   await crew(act, assign(a, 4), 403);
   await crew(other, { action: "position", point, source: "gps" }, 403);
   await admin(act, assign(a, 4));
+  const depart = { action: "depart", caseId: a };
+  await admin(act, depart, 403);
+  await crew(act, { ...depart, caseId: b }, 409);
+  await crew(act, depart);
+  await crew(act, depart, 409);
+  assert.equal((await admin("desk")).cases.find((c: { id: string }) => c.id === a).enRoute, true);
   await admin(other, assign(a, 1), 409);
   const stamp = (await admin("desk")).cases.find((c: { id: string }) => c.id === a).updated;
   const route = { action: "route", caseId: a, via: [{ lat: 17.381, lng: 78.501 }], updated: stamp };
@@ -149,6 +155,9 @@ test("8-seat boat picks up four and reroutes, with double booking and stale boar
   const pickup = { action: "pickup", caseId: a, people: 4, picked: 0 };
   await crew(act, pickup, 409);
   await crew(act, { action: "arrive", caseId: a });
+  await crew(act, depart, 409);
+  assert.equal((await crew("desk")).cases[0].arrived, true);
+  assert.ok(!(await crew("desk")).cases[0].enRoute);
   await crew(act, pickup);
   await crew(act, pickup, 409);
   await admin(act, assign(b, 5), 409);

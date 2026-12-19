@@ -33,18 +33,19 @@ export function cityDirectory(access, open) {
       }))));
 }
 
-export function crewEntry(submit) {
-  const input = h("input", { type: "password", required: true, inputmode: "numeric", name: "pin",
-    pattern: "[0-9]{4}", autocomplete: "off", maxlength: 4, placeholder: "••••" });
+export function crewEntry(boats, submit) {
+  const crew = h("select", { name: "crew", required: true },
+    h("option", { value: "", disabled: true, selected: true }, "Select a crew"),
+    ...boats.map(b => h("option", { value: b.name, disabled: b.manual }, b.name + (b.manual ? " (operator connected)" : ""))));
   return div("crew-entry",
     div("crew-art", vessel(62, 228)),
-    h("h1", {}, "Join Boat 7"),
-    line("Hyderabad crew. Use the four-digit code shown on the laptop under Connect phones."),
+    h("h1", {}, "Operator desk"),
+    line("Select a boat to take control. Sign out to resume automatic operation."),
     h("form", { onsubmit: (event) => {
       event.preventDefault();
-      submit(input.value);
-    } }, h("label", {}, "Operator code", input),
-    h("button", { type: "submit", class: "primary" }, icon("boat"), "Open crew page")));
+      if (crew.value) submit(crew.value);
+    } }, h("label", {}, "Crew", crew),
+    h("button", { type: "submit", class: "primary" }, icon("boat"), "Open operator desk")));
 }
 
 export async function pairDevices(api, notify) {
@@ -65,10 +66,10 @@ export async function pairDevices(api, notify) {
       line(pair.origin.startsWith("https:") ? "Scan one code on each phone. Any network works." : "Join the laptop’s Wi-Fi or hotspot. Scan one code on each phone."),
       div("pair-grid",
         card("resident", "Resident", "/", "Set a pin, then request a rescue."),
-        card("operator", "Operator", "/operator", pair.unit + " · Code " + pair.code)),
+        card("operator", "Operator", "/operator", "Select any available boat.")),
       h("small", {}, pair.origin.startsWith("https:") ? "Simulation. Use fictional details. Voice and location work on this link." : "Simulation. Use fictional details and a map pin. Voice and GPS need the secure link: start with npm run share. If a link won’t open, check that the network allows devices to reach each other."),
     ] : [line("No private network is available. Connect to Wi-Fi or a hotspot and restart the app."),
-      line("On this laptop, open / and /operator in separate tabs. " + pair.unit + " uses code " + pair.code + ".")]);
+      line("Open / and /operator in separate tabs. Select any available boat.")]);
   document.body.append(box);
   box.addEventListener("close", () => box.remove());
   box.addEventListener("click", (e) => {
