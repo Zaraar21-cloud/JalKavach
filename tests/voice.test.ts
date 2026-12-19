@@ -82,6 +82,10 @@ test("the voice is told what it may not promise, and where the phone is only whe
   assert.ok(!without.includes("simulation"));
   assert.match(near, /Start in Hindi/);
   assert.match(near, /Do not ask where they are/);
+  for (const prompt of [near, without]) {
+    assert.ok(prompt.includes("Should I use your location or a different location?"));
+    assert.ok(prompt.includes("Custom location. How many people need help?"));
+  }
   assert.match(near, /Golnaka/);
 });
 
