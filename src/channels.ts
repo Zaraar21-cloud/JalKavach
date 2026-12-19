@@ -15,6 +15,27 @@ type Env = Record<string, string | undefined>;
 type Inbox = Pick<Intake, "receive" | "connect"> & Partial<Pick<Intake, "needs" | "missed" | "talking">>;
 type Get = typeof fetch;
 const MAX_MEDIA = 8_000_000;
+// Any one of these is enough for Gemini to read a text, in English, Hindi, Telugu or Urdu, with the usual
+// slips. Too wide is the safe side: Gemini decides, and an everyday text is deleted without an answer.
+const SURE = "f+l+[ou]+d+|baa?dh|baarh|varada|बाढ़|बाढ़|వరద|سیلاب";
+const HINT = [
+  "w[ao]*t+[ae]*r", "paa?ni", "nee?l+u", "neeru", "rain", "varsham", "baa?rish", "vaa?na\\b", "storm", "cyclone", "overflow", "submerge", "drown", "doob", "dub", "munig", "nala", "dam\\b", "river", "musi\\b", "lake",
+  "stuck", "stranded", "trap+ed", "rescue", "h+e+l+p", "save (?:us|me)", "sos", "emergency", "urgent", "danger", "112", "boat", "roof", "terrace", "evacuat", "shelter", "injur", "bleed", "unconscious", "ambulance", "insulin", "dialysis", "oxygen", "pregnan", "electr", "current\\b", "collaps",
+  "bacha+o", "bachalo", "madad", "ma+dat", "phas", "fas(?:a|e|i|ge|gaye)", "khatra", "jaldi", "naav", "chhat", "sahaa?yam", "kaa?paa?d", "rakshi", "chikku", "pramaa?dam", "padava", "midde", "meda\\b", "tondara", "twaraga", "tvaraga",
+  "ankle", "knee", "waist", "chest", "neck", "\\d+ ?(?:of us|ppl|persons?|members?|kids|log|mandi)", "people", "famil(?:y|ies)", "child", "elderly",
+  "पानी", "बारिश", "डूब", "फंस", "फँस", "मदद", "बचाओ", "बचा", "खतरा", "ख़तरा", "छत", "नाव", "जल्दी", "घायल", "लोग",
+  "నీళ్", "నీరు", "నీటి", "వర్షం", "వాన", "మునిగ", "మునుగ", "చిక్కు", "సహాయం", "సాయం", "కాపాడ", "రక్షి", "ప్రమాదం", "పడవ", "మిద్దె", "మేడ", "త్వరగా", "మంది", "గాయ",
+  "پانی", "مدد", "بچاؤ", "پھنس", "بارش", "ڈوب", "خطرہ",
+].join("|");
+const WORD = "(?<![\\p{L}\\p{M}\\p{N}])(?:";
+/** Whether a text may be for the desk. `sure` is false when only Gemini can tell. */
+function meant(text: string, word: string): { text: string; sure: boolean } | null {
+  const own = word.toLowerCase(), plain = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (own === "all") return { text, sure: false };
+  const sure = new RegExp(WORD + (own === "flood" ? SURE : plain) + ")", "iu").test(text);
+  if (!sure && (own !== "flood" || !new RegExp(WORD + HINT + ")", "iu").test(text))) return null;
+  return { sure, text: text.replace(new RegExp("^[\\s\\p{P}\\p{S}]*" + plain + "(?![\\p{L}\\p{M}])[\\s:,.!-]*", "iu"), "") || "hello" };
+}
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -236,8 +257,8 @@ export class Channels {
       if (!e.SMS_GATE_USER || !same(String(req.params.secret), this.#secret) || !signed) return void res.sendStatus(404);
       const m = text.safeParse(req.body);
       res.sendStatus(204);
-      // The phone may be somebody's own. A text is only used when it starts with the keyword, or when
-      // its sender is already talking to the desk. Everything else is dropped here: not stored, not read.
+      // The phone may be somebody's own. A text with no sign of water, danger or people in need is dropped
+      // here: not stored, not read. The sender may already be talking to the desk, and then all of it counts.
       const word = e.SMS_KEYWORD?.trim() || "FLOOD";
       const from = (m.data?.payload.sender ?? m.data?.payload.phoneNumber ?? "").replace(/[\s()-]/g, "");
       // Banks, shops and login codes come from names and short numbers. They are dropped unread.
@@ -247,11 +268,10 @@ export class Channels {
       if (!/^\+?\d{10,15}$/.test(from)) return drop("sent by a company or short number");
       if (own && from.endsWith(own)) return drop("sent by this phone itself"); // or our own reply would come back as a new message
       if (/\b(otp|one[- ]time|verification code|passcode)\b/i.test(m.data.payload.message)) return drop("a login code");
-      const body = m.data.payload.message.trim(), called = word.toLowerCase() === "off" || body.toLowerCase().startsWith(word.toLowerCase());
-      if (!called && !this.#intake.talking?.("sms", from)) return drop("does not start with " + word);
-      const said = called && word.toLowerCase() !== "off" ? body.slice(word.length).replace(/^[\s:,.-]+/, "") : body;
+      const body = m.data.payload.message.trim(), known = this.#intake.talking?.("sms", from), said = known ? { text: body, sure: true } : meant(body, word);
+      if (!said) return drop("no sign of water, danger or people in need");
       const at = Date.parse(m.data.payload.receivedAt ?? "");
-      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: said || "hello", ...(at ? { at } : {}) });
+      void this.#intake.receive({ via: "sms", id: m.data.payload.messageId, from, to: from, text: said.text, ...(said.sure ? {} : { unsure: true }), ...(at ? { at } : {}) });
     });
     app.get("/hooks/whatsapp", (req, res) => {
       if (e.WHATSAPP_VERIFY && req.query["hub.mode"] === "subscribe" && same(String(req.query["hub.verify_token"]), e.WHATSAPP_VERIFY.trim())) return void res.type("text").send(String(req.query["hub.challenge"]).replace(/\D/g, ""));
@@ -291,7 +311,7 @@ export class Channels {
       if (sms) try {
         for (const old of await this.#sms("webhooks")) if (String(old.url).includes("/hooks/sms/")) await this.#sms("webhooks/" + encodeURIComponent(old.id), undefined, "DELETE");
         this.#smsHook = (await this.#sms("webhooks", { url: link + "/hooks/sms/" + this.#secret, event: "sms:received" })).id;
-        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "off" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {}) });
+        this.#set("sms", { state: "on", note: "", ...(this.#env.SMS_NUMBER ? { url: "sms:" + this.#env.SMS_NUMBER.replace(/[^+\d]/g, "") + (this.#env.SMS_KEYWORD?.trim().toLowerCase() === "all" ? "" : "?body=" + encodeURIComponent((this.#env.SMS_KEYWORD?.trim() || "FLOOD") + " ")) } : {}) });
       } catch (error) {
         this.#set("sms", { state: "down", note: (error as { status?: number }).status === 401 ? "The username or password was not accepted" : (error as Error).message });
       }

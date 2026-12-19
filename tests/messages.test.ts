@@ -137,6 +137,17 @@ test("a voice note goes to Gemini as sound and its words are kept", async (t) =>
   assert.match(sent[0].text, /రిపోర్ట్/);
 });
 
+test("a private text that Gemini reads is never shown, kept or answered. A real one is", async (t) => {
+  const { admin, message, sent, mine } = await open(t, reader({ about: "other" }, { people: 4, place: "Malakpet" }, null).ai), sms = { via: "sms" as const, unsure: true };
+  await message("+919800000011", "Please bring water home", sms);
+  assert.deepEqual([(await admin("desk")).messages.length, sent.length], [0, 0]);
+  await message("+919800000012", "water is rising, 4 of us in malakpet", sms);
+  assert.deepEqual([(await mine())[0].people, sent.length], [4, 1]);
+  await message("+919800000013", "bring water", sms);
+  const [last] = (await admin("desk")).messages;
+  assert.deepEqual([last.state, last.by, sent.length, (await mine()).length], ["check", "rules", 1, 1], "Gemini is down: a person decides, nobody is answered");
+});
+
 test("the administrator can place or set aside a waiting message, once", async (t) => {
   const { admin, message, mine, sent } = await open(t, reader({ people: 2 }, {}).ai);
   await message("j", "two of us, hurry");
@@ -216,11 +227,19 @@ test("webhooks refuse unsigned calls, and bank and login texts are dropped unrea
   assert.equal(await post(path, sms("AD-HDFCBK", "Rs 500 spent")), 204);
   assert.equal(await post(path, sms("+919800000003", "Your OTP is 1234")), 204);
   assert.equal(got.length, 0);
-  assert.equal(await post(path, sms("+919800000002", "Are you coming for lunch?")), 204);
+  for (const text of ["Are you coming for lunch?", "Call me after class", "Stuffed paneer tonight"]) assert.equal(await post(path, sms("+919800000002", text)), 204);
   assert.equal(await post(path, sms("09800000077", "FLOOD our own reply coming back")), 204);
   assert.equal(got.length, 0, "a private text is never used, and the phone never answers itself");
   assert.equal(await post(path, sms("+91 98000 00002", "flood: help at golnaka")), 204);
-  assert.deepEqual([got[0].via, got[0].from, got[0].text], ["sms", "+919800000002", "help at golnaka"]);
+  assert.deepEqual([got[0].via, got[0].from, got[0].text, got[0].unsure], ["sms", "+919800000002", "help at golnaka", undefined]);
+  // No word list is complete, so anything close to water, danger or people in need is read.
+  const real: [string, boolean][] = [["“FLOOD 4 people at golnaka”", false], ["flud in our street", false], ["4 people stuck near golnaka, water is knee deep", true], ["wtr coming in house pls", true], ["we are on the terrace, come fast", true],
+    ["golnaka lo neellu vachayi", true], ["paani ghar mein aa gaya", true], ["bachao hum chhat par hain", true], ["మా ఇంట్లోకి నీళ్లు వచ్చాయి", true], ["మా వీధిలో వరద", false], ["पानी बहुत बढ़ रहा है", true], ["हमें बचाओ", true], ["مدد چاہیے، پانی بھر گیا", true], ["6 of us here", true], ["SOS", true], ["need ambulance malakpet", true]];
+  for (const [text, unsure] of real) {
+    await post(path, sms("+919800000005", text));
+    assert.ok(got.length > 1, "missed: " + text);
+    assert.equal(!!got.pop()!.unsure, unsure, text);
+  }
   talking = true;
   await post(path, sms("+919800000002", "4 people"));
   assert.equal(got.pop()!.text, "4 people", "an answer needs no keyword");
