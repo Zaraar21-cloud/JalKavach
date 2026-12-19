@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Orthographic, lit from top left, with a shared ground plane. -->
+  <defs>
+    <g id="base">
+      <path fill="#193959" opacity=".22" d="M2 67l46-23 51 23-46 26Z"/>
+      <path fill="#567787" d="M4 62v6l46 23 46-23v-6z"/>
+      <path fill="#a3bac7" d="M4 62v6l46 23v-6Z"/>
+      <path fill="#eaf1f4" d="M4 62l46-23 46 23-46 23Z"/>
+      <path fill="#96bcbd" d="M8 62l42-21 42 21-42 21Z"/>
+    </g>
+    <g id="tree">
+      <path d="M0 2v9" stroke="#714a39" stroke-width="3"/>
+      <ellipse fill="#167668" cy="-2" rx="6" ry="9"/>
+      <ellipse fill="#4ebe86" cy="-4" cx="-2" rx="4" ry="6"/>
+    </g>
+    <g id="tyre">
+      <ellipse rx="7" ry="10" fill="#0c2034"/><ellipse cx="2.5" rx="6" ry="9" fill="#213954"/>
+      <ellipse cx="3" rx="3.7" ry="5.7" fill="#bfceda"/><ellipse cx="3" rx="1.8" ry="3" fill="#566879"/>
+    </g>
+    <g id="column">
+      <path fill="#f9f6ed" d="M0 0l6 3v22l-6-3Z"/>
+      <path fill="#abbfd4" d="M6 3l3-1v22l-3 1Z"/>
+    </g>
+  </defs>
+  <symbol id="relief" viewBox="0 0 100 100">
+    <use href="#base"/>
+    <path fill="#ddebdc" d="M12 62l38-19 38 19-38 19Z"/>
+    <path fill="#f7fbfb" d="M18 39l16-24 22 38v24L18 58Z"/>
+    <path fill="#abc8d9" d="M56 53l29-15v24L56 77Z"/>
+    <path fill="#12466b" d="M12 40l20-30 29 42-6 5-22-34-15 20Z"/>
+    <path fill="#36c4a7" d="M12 40l20-30L64 1 46 28Z"/>
+    <path fill="#08786a" d="M32 11L64 1 91 36 59 54Z"/>
+    <path stroke="#59d9bd" stroke-width="2" d="M36 12L66 3M43 10l25 38m-15-41 24 36m-14-38 22 33"/>
+    <path fill="#064e59" d="M59 54l32-18v5L59 58Z"/>
+    <path fill="#19816f" d="M30 64V48l13 6v17Z"/>
+    <path fill="#103654" d="M32 65V51l9 4v14zm30-10 7-4v10l-7 4zm12-6 7-4v10l-7 4z"/>
+    <path fill="#27a48b" d="M31 29l6 3v5l5 2v6l-5-2v6l-6-3v-6l-5-2v-6l5 2Z"/>
+    <path fill="#fff" d="M30 64l13 7-7 4-14-7Z"/>
+    <use href="#tree" x="84" y="55"/>
+  </symbol>
+  <symbol id="office" viewBox="0 0 100 100">
+    <use href="#base"/>
+    <path fill="#6485af" d="M13 35l41 21v19L13 55Z"/>
+    <path fill="#a6bbd4" d="M54 45l30-15v30L54 75Z"/>
+    <path fill="#183c66" d="M16 30l37 19v25L16 55zm45 22 6-3v11l-6 3zm11-5 6-3v11l-6 3Z"/>
+    <use href="#column" x="13" y="34"/><use href="#column" x="25" y="40"/><use href="#column" x="38" y="46"/><use href="#column" x="50" y="52"/>
+    <path fill="#fff" d="M8 31L32 16 60 50v7L8 32Z"/>
+    <path fill="#5889d3" d="M8 31L32 16 61 4 38 19Z"/>
+    <path fill="#215ab0" d="M32 16L61 4 89 34 60 50Z"/>
+    <path fill="#0b356e" d="M60 50l29-16v6L60 57Z"/>
+    <path fill="#5083bd" d="M20 32l12-10 15 23Z"/>
+    <path fill="#fff" d="M13 55l43 22-8 4-43-21Z"/>
+    <path stroke="#213f61" stroke-width="2.5" d="M44 3v17"/>
+    <path fill="#ff732a" d="M45 2l19 6-19 6Z"/>
+    <use href="#tree" x="84" y="52"/>
+  </symbol>
+  <symbol id="landmark" viewBox="0 0 100 100">
+    <use href="#base"/>
+    <path fill="#ffd78e" d="M24 62V30l29 13v34L44 73V57Q37 43 32 52v14Z"/>
+    <path fill="#986040" d="M52 43l22-11v34L52 77zm-20 9 8-4v15l-8 4Z"/>
+    <path fill="#c87a42" d="M19 26v7l34 17 26-13v-7Z"/>
+    <path fill="#f5ac59" d="M19 26l26-13 34 17-26 13Z"/>
+    <path fill="#db844c" d="M28 19v8l24 12v-8Z"/>
+    <path fill="#a15737" d="M52 31l17-8v8l-17 8Z"/>
+    <path fill="#ffda9f" d="M28 19l17-9 24 13-17 8Z"/>
+    <use href="#tree" x="76" y="54"/><use href="#tree" x="19" y="46"/>
+  </symbol>
+  <symbol id="team" viewBox="0 0 100 100">
+    <path opacity=".23" fill="#123552" d="M3 58l56-26 39 24-55 30Z"/>
+    <path fill="#0d2440" d="M6 53l39 18 48-24v12L45 84 6 64Z"/>
+    <path fill="#f45111" d="M6 49l39 18 48-24v13L45 80 6 60Z"/>
+    <path fill="#ffaf4a" d="M6 49l48-24 39 18-48 24Z"/>
+    <path fill="#e64610" d="M45 67l11-25 37-19v33L45 80Z"/>
+    <path fill="#fff" d="M45 70l48-24v5L45 75Z"/>
+    <path fill="#183d59" d="M16 44l9-19 33 16-8 19Z"/>
+    <path fill="#5ea9c7" d="M20 42l7-13 26 13-5 14Z"/>
+    <path fill="#a4def5" d="M20 42l7-13 11 5-10 12Z"/>
+    <path fill="#fff3e3" d="M24 25L60 7 94 23 58 42Z"/>
+    <path fill="#25415e" d="M52 60l7-16 10-5v13zm20-22 17-9v13l-17 9Z"/>
+    <path fill="#12385c" d="M16 57l21 10v7L16 64Z"/>
+    <path fill="#fff5bf" d="M8 53l7 3v6l-7-3zm30 14 6 3v6l-6-3Z"/>
+    <use href="#tyre" x="57" y="73" transform="rotate(14 57 73)"/>
+    <use href="#tyre" x="84" y="60" transform="rotate(14 84 60)"/>
+    <path fill="#c9290e" d="M40 20v7l22 11v-8Z"/>
+    <path fill="#1059b6" d="M52 25v8l10 5 6-3v-7Z"/>
+    <path fill="#ff7a4e" d="M40 20l6-3 12 6-6 3Z"/>
+    <path fill="#62b4fd" d="M52 26l6-3 10 5-6 3Z"/>
+  </symbol>
+  <symbol id="flood" viewBox="0 0 100 100">
+    <path fill="#3bafe8" d="M4 62l45-23 47 23v7L50 92 4 69Z"/>
+    <path fill="#19589a" d="M50 85l46-23v7L50 92Z"/>
+    <path fill="#a1e7fa" d="M4 62l45-23 47 23L50 85Z"/>
+    <path stroke="#fff" stroke-width="4" fill="none" d="M17 62q9-6 18 0t18 0 18 0 12 0M33 72q9-6 18 0t18 0"/>
+    <path fill="#207ed0" d="M50 5Q8 59 50 60Q92 59 50 5"/>
+    <path fill="#1455a1" d="M50 5Q69 50 37 57Q69 69 70 41Q69 28 50 5"/>
+    <path stroke="white" stroke-width="5" stroke-linecap="round" fill="none" d="M38 41q0-5 6-12"/>
+  </symbol>
+</svg>

@@ -1,0 +1,79 @@
+import { h, s, icon } from "./dom.js";
+import { vessel } from "./vessel.js";
+
+const cities = [
+  ["hyderabad", "Hyderabad", "Telangana"],
+  ["bengaluru", "Bengaluru", "Karnataka"],
+  ["chennai", "Chennai", "Tamil Nadu"],
+  ["mumbai", "Mumbai", "Maharashtra"],
+  ["delhi", "New Delhi", "Delhi"],
+  ["kolkata", "Kolkata", "West Bengal"],
+];
+const portrait = (id) => s("svg", { class: "portrait", viewBox: "0 0 120 100", "aria-hidden": true },
+  s("use", { href: "/cities.svg#" + id }));
+const line = (text) => h("p", {}, text);
+const div = (cls, ...kids) => h("div", { class: cls }, ...kids);
+
+export function cityDirectory(access, open) {
+  const local = !!access.quickCode;
+  return div("directory",
+    div("city-art",
+      div("city-intro", h("h1", {}, "Flood control room"),
+        line("Coordinate rescues, track crews and guide residents to relief points.")),
+      div("city-view", portrait("hyderabad"), vessel(65, 310))),
+    div("city-list",
+      h("h2", {}, "Choose your city"),
+      line(local ? "Select a city to open its rescue desk." : "Open the control room on the host laptop."),
+      div("city-rows", ...cities.map(([id, city, region], i) => {
+        const ready = i === 0 && local;
+        return h("button", { type: "button", class: "city-row", disabled: !ready,
+            onclick: () => ready && open(id, access.quickCode) },
+          portrait(id), div("city-name", h("strong", {}, city), h("small", {}, region)),
+          ready ? div("enter-city", "Open", icon("next", 18)) : h("small", {}, icon("lock", 15), i ? "Coming soon" : "Laptop only"));
+      }))));
+}
+
+export function crewEntry(submit) {
+  const input = h("input", { type: "password", required: true, inputmode: "numeric", name: "pin",
+    pattern: "[0-9]{4}", autocomplete: "off", maxlength: 4, placeholder: "••••" });
+  return div("crew-entry",
+    div("crew-art", vessel(62, 228)),
+    h("h1", {}, "Join Boat 7"),
+    line("Hyderabad demo crew. Use the four-digit code shown on the laptop under Connect phones."),
+    h("form", { onsubmit: (event) => {
+      event.preventDefault();
+      submit(input.value);
+    } }, h("label", {}, "Operator code", input),
+    h("button", { type: "submit", class: "primary" }, icon("boat"), "Open crew page")));
+}
+
+export async function pairDevices(api, notify) {
+  let pair;
+  try { pair = await api.request("pair"); } catch (e) { return notify(e.message); }
+  if (!api.token || document.getElementById("pair-devices")) return;
+  const close = h("button", { type: "button", class: "link", "aria-label": "Close", onclick: () => box.close() }, icon("close"));
+  const card = (kind, label, route, hint) => {
+    const url = pair.origin + route;
+    return h("section", {}, h("h3", {}, label),
+      h("img", { src: pair[kind], alt: "QR code for " + label, width: 198, height: 198 }),
+      h("a", { href: url, target: "_blank", rel: "noopener" }, url),
+      h("small", {}, hint));
+  };
+  const box = h("dialog", { id: "pair-devices", "aria-labelledby": "pair-title" },
+    div("row", h("h2", { id: "pair-title" }, "Connect phones"), close),
+    pair.origin ? [
+      line("Join the laptop’s Wi-Fi or hotspot. Scan one code on each phone."),
+      div("pair-grid",
+        card("resident", "Resident", "/", "Set a pin, then request a rescue."),
+        card("operator", "Operator", "/operator", pair.unit + " · Code " + pair.code)),
+      h("small", {}, "Demo only. Use fictional details and a map pin. GPS needs HTTPS on phones. If a link won’t open, check that the network allows devices to reach each other."),
+    ] : [line("No private network is available. Connect to Wi-Fi or a hotspot and restart the demo."),
+      line("On this laptop, open / and /operator in separate tabs. " + pair.unit + " uses code " + pair.code + ".")]);
+  document.body.append(box);
+  box.addEventListener("close", () => box.remove());
+  box.addEventListener("click", (e) => {
+    const r = box.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) box.close();
+  });
+  box.showModal();
+}

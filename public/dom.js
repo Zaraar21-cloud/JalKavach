@@ -12,6 +12,10 @@ export function icon(name, size = 22) {
   svg.append(s("use", { href: "/icons.svg#" + name }));
   return svg;
 }
+export function model(name, size = 48) {
+  return s("svg", { class: "model model-" + name, width: size, height: size, viewBox: "0 0 100 100", "aria-hidden": true },
+    s("use", { href: "/rescue.svg#" + name }));
+}
 export function h(tag, props = {}, ...kids) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props ?? {})) {

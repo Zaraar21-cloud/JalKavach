@@ -14,13 +14,19 @@
     <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/vendor/maplibre/maplibre-gl.css" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/showcase.css" />
   </head>
   <body data-role="resident">
     <div id="splash" role="status">
       <div>
-        <img src="/mark.svg" alt="" width="86" height="90" /><strong>JalKavach</strong>
-        <div class="tide"></div>
-        <span>Opening the rescue map…</span>
+        <div class="rescue-sequence" aria-hidden="true">
+          <svg viewBox="0 0 100 100"><use href="/rescue.svg#office"/></svg>
+          <div id="launch-boat"></div>
+          <svg viewBox="0 0 100 100"><use href="/rescue.svg#relief"/></svg>
+        </div>
+        <strong><img src="/mark.svg" alt="" width="36" height="38"/>JalKavach</strong>
+        <span id="launch-label">Opening the rescue map…</span>
+        <i class="spinner" aria-hidden="true"></i>
       </div>
     </div>
     <header id="top">
@@ -47,6 +53,7 @@
       <section id="panel" aria-label="Rescue desk">
         <div id="scope"></div>
         <div id="nav"></div>
+        <div id="inbox" aria-live="polite"></div>
         <div id="content"></div>
       </section>
     </main>

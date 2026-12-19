@@ -1,14 +1,21 @@
 import { start } from "./views.js";
+import { vessel } from "./vessel.js";
 
 const role = document.body.dataset.role;
-const sessionKey = "jal.resident";
-const key = "jal." + role + ".access";
+const showcase = document.body.dataset.showcase === "true";
+const prefix = showcase ? "jal.showcase." : "jal.";
+const sessionKey = prefix + "resident";
+const key = prefix + role + ".access";
+document.getElementById("launch-boat").append(vessel(61, 196));
+if (role === "admin" || role === "operator")
+  document.getElementById("launch-label").textContent = role === "admin" ? "Opening the control room…" : "Connecting to the crew desk…";
 const random = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
 let session = localStorage.getItem(sessionKey);
 if (!/^[a-f0-9]{48}$/.test(session)) localStorage.setItem(sessionKey, (session = random()));
 const api = {
   role,
+  showcase,
   get token() {
     return sessionStorage.getItem(key);
   },
@@ -54,5 +61,5 @@ setTimeout(
     splash.classList.add("done");
     setTimeout(() => splash.remove(), 450);
   },
-  matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(0, 1000 - (performance.now() - ready)),
+  matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : Math.max(0, (role === "resident" && !showcase ? 1050 : 2130) - (performance.now() - ready)),
 );

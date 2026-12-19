@@ -15,21 +15,34 @@ npm test
 npm start
 ```
 
+## Three-device Hyderabad demo
+
+A clean local `npm start` opens the disposable demo. Use `npm run demo` to request it explicitly on a laptop with existing private configuration. The demo keeps its own in-memory database. Restarting removes every demo request and position. Join a trusted private Wi-Fi network or hotspot before startup.
+
+1. On the laptop, open [Administrator](http://127.0.0.1:3000/admin) and choose **Hyderabad**. The local demo uses a built-in rehearsal code automatically. Five reports, six automated boats, two ground teams and one phone-operated boat share the desk. Boat 1 has an opening rescue in progress.
+2. Choose **Connect phones**. Scan the Resident QR code with one phone and the Operator code with the other. Both must be on the same network as the laptop. The crew enters the displayed four-digit rehearsal code for Boat 7.
+3. On the resident phone, choose **Demo pin** or **Set pin**, then **Request rescue**. Use a fictional landmark and four people. Submit the request. Regular HTTP on a phone uses manual pins. GPS requires a secure context.
+4. On the laptop, open the new phone report banner or **Requests → Phone**. Review the pin, relief point and available seats. Select **Assign crew**. Only Boat 7 can handle participating phones. The scenario timer cannot confirm anyone’s arrival, boarding or landing for this boat.
+5. On the operator phone, confirm arrival and board four people. Show the laptop’s 4/8 count. Send a second distinct request to reserve the other four places or record landing. The resident can follow each change in **My reports**.
+6. Open **Demo on** to pause the scenario or clear the exercise. Pausing leaves the phones connected. Clearing also removes participant reports and resets Boat 7. Use **Start the demo** for a fresh run.
+
+Rehearsal codes are public examples. Use fictional details only. The host serves participant pages on one private network interface. If phones cannot connect, check that the network allows device-to-device traffic, or switch to a personal hotspot and restart the demo. You can rehearse on the laptop using [Resident](http://127.0.0.1:3000/) and [Operator](http://127.0.0.1:3000/operator) in separate tabs.
+
+## Private desk
+
+Use `npm run desk` for the persistent service. A configured database, admin key, host or production environment also selects this service on `npm start`. Demo codes cannot access it.
+
 1. Open [Administrator](http://127.0.0.1:3000/admin) on the host machine. Set a private passphrase of at least 12 characters. Local setup is available only on the initial loopback installation.
-2. In **Fleet**, register a boat or ground team. Set its name, passenger capacity excluding crew, starting position and a separate operator passphrase. Share the credentials privately with that crew. Add offices or landmarks in **Places**.
+2. In **Fleet**, register a boat or ground team. Set its name, passenger capacity excluding crew, starting position and a separate operator passphrase. Share the credentials privately with that crew. Add offices or landmarks in **Relief**.
 3. Open [Operator](http://127.0.0.1:3000/operator) and sign in with that unit's name and passphrase. Use **Share GPS** to send fixes while the page is open. Stop sharing when off duty. Manual positions work without GPS.
 4. Open [Resident](http://127.0.0.1:3000/). Allow location access or use **Set pin**. Check for reports nearby, request rescue or report flooding. **My reports** uses a private browser identifier. Clearing site data removes access from that browser. Staff use the separate links above. There is no public role switcher.
 5. Review requests in order of urgency. Choose a crew, reserve seats and set a stop. A partial pickup leaves room to add other stops up to the unreserved capacity. Crews confirm arrival, boarding and landing. Closing a case requires an explicit reason.
 
 A dashed line connects planned stops and manually entered route points. A solid line joins recent operator GPS fixes. Neither establishes navigability, road access or water depth. Nearby counts include open reports made within the last six hours and one kilometre of the selected point. A count of zero gives no assurance of safety.
 
-## Show it to someone
+## Scenario sources
 
-1. Open [Administrator](http://127.0.0.1:3000/admin), sign in and press **Demo**, then **Start the demo**.
-2. Five reports are already waiting. A new one arrives every 25 seconds to 2 minutes. Each is based on a recorded Hyderabad flood, from October 2020 to September 2025, and links to its source.
-3. Approve the suggestions. Demo boats follow real streets to the people, then to a relief point, faster than a real boat would.
-4. Open the resident page on a phone and send a real report. It joins the same desk.
-5. **Clear demo data** removes every demo record and keeps real ones. Demo boats are not real, so never run the demo during an actual flood.
+The demonstration draws on Hyderabad floods from October 2020 to September 2025. After the opening reports, more arrive every 25 seconds to two minutes. Approve a suggested crew to show an accelerated rescue along the street network. The route illustrates the exercise only.
 
 The people and messages in the demo are invented. The places, dates and what happened there come from the news reports in `data/hyderabad.json`. The five shelters marked September 2025 were really used. Their map positions are approximate. Relief points marked Demo are not official shelters.
 
@@ -49,7 +62,7 @@ The resident page asks for location and centres on the person. Before that, and 
 
 The map refreshes every ten seconds while visible. The public layer contains only grid centres, counts and depth categories. Use the map information button to view data attribution. The source data and derived geometry are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under the ODbL.
 
-## Hosting and data
+## Hosting and data for the private desk
 
 - One Node process owns one SQLite database. It defaults to `var/jalkavach.sqlite`. Keep this file outside Git, restrict access and define deletion, retention and backup procedures before collecting sensitive information. Report text, contact information, positions and a limited GPS trail are stored on disk.
 - The default bind address is `127.0.0.1`. To share one desk across devices, configure a private `JALKAVACH_ADMIN_KEY` of at least 12 characters, `HOST=0.0.0.0`, a persistent `JALKAVACH_DB` path, and an HTTPS endpoint. Hosted instances require the key. The blueprint's free filesystem is unsuitable for persistent records. No deployment is performed by local startup.

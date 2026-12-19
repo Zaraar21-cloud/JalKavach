@@ -13,6 +13,7 @@ import { Demo } from "./demo.ts";
 import { Desk, nearestRelief, type DeskInput } from "./desk-ai.ts";
 import { Roads } from "./roads.ts";
 import { cacheOnlyGateway } from "./runtime.ts";
+import qrcode from "qrcode-generator";
 
 const lat = z.number().min(-90).max(90),
   lng = z.number().min(-180).max(180);
@@ -66,6 +67,7 @@ type Case = z.infer<typeof report> & {
   updated: number;
   city: string;
   same?: string; // joined to this case because both describe one rescue
+  device?: boolean; // participant submission on an isolated demonstration server
   demo?: boolean;
   event?: string; // the recorded flood a demo report is based on
 };
@@ -84,6 +86,7 @@ type Unit = Omit<z.infer<typeof unit>, "password"> & {
   city: string;
   reliefId?: string; // where the people on board are going
   way?: { lat: number; lng: number }[]; // streets ahead, demo crews only
+  operator?: boolean; // controlled by the phone, never by the scenario timer
   demo?: boolean;
 };
 type City = {
@@ -107,6 +110,9 @@ type State = {
 };
 type Role = { role: "super" | "admin" | "operator"; city: string; unitId?: string; until: number };
 const DEMO_CITY = "hyderabad";
+// Public rehearsal codes. These are valid only for the in-memory showcase.
+const DESK_CODE = "4826", BOAT_CODE = "2718", PHONE_BOAT = "Boat 7";
+const PHONE_START = { lat: 17.386, lng: 78.498 };
 const sum = (stops: Stop[]) => stops.reduce((n, s) => n + s.seats, 0);
 const assigned = (s: State, c: Case) => s.units.flatMap((u) => u.stops.filter((p) => p.caseId === c.id));
 const priority = { critical: 0, urgent: 1, standard: 2 };
@@ -123,7 +129,10 @@ function check(ok: unknown, message: string, status = 409): asserts ok {
 }
 
 // Single server, serialized synchronous mutations. Persist before making any write visible.
-export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; random?: () => number }) {
+export function operations(options: { file: string; adminKey?: string; localSetup?: boolean; ai?: AiGateway | null; random?: () => number; showcase?: { phoneOrigin: string | null } }) {
+  const showcase = options.showcase;
+  if (showcase && (options.file !== ":memory:" || options.adminKey || options.localSetup))
+    throw Error("The showcase requires a separate memory database without production credentials.");
   const db = new DatabaseSync(options.file);
   db.exec("CREATE TABLE IF NOT EXISTS rescue (id INTEGER PRIMARY KEY, snapshot TEXT NOT NULL)");
   const row = db.prepare("SELECT snapshot FROM rescue WHERE id=1").get();
@@ -143,12 +152,20 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     first.ready = true;
     addPlaces(state, home.places);
   }
+  if (showcase) {
+    // Keep a manual boat ready even if the operator joins before the laptop.
+    state.units.push({ id: id(), city: home.id, demo: true, operator: true, name: PHONE_BOAT,
+      kind: "boat", capacity: 8, auth: hash(BOAT_CODE), point: { ...PHONE_START },
+      measured: Date.now(), source: "manual", stops: [], aboard: [], trail: [], paused: false, arrived: false });
+    first!.auth = hash(DESK_CODE);
+  }
   const save = db.prepare("INSERT OR REPLACE INTO rescue VALUES (1, ?)");
   const envAdmin = options.adminKey ? hash(password.parse(options.adminKey)) : undefined;
   save.run(JSON.stringify(state));
   const desk = new Desk(options.ai ?? null, cacheOnlyGateway());
   const sessions = new Map<string, Role>();
   let lastDeskRead = 0;
+  let lastOperatorRead = 0;
   const limits = new Map<string, { count: number; expires: number }>();
   const app = express();
   app.disable("x-powered-by");
@@ -196,7 +213,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     ["super", "Cities"],
   ]) {
     const html = shell
-      .replace('data-role="resident"', 'data-role="' + role + '"')
+      .replace('data-role="resident"', 'data-role="' + role + '"' + (showcase ? ' data-showcase="true"' : ""))
       .replace("<title>JalKavach · Flood response</title>", "<title>" + title + " · JalKavach</title>")
       .replace('class="brand"', 'class="brand" aria-label="JalKavach · ' + title + '"')
       .replace(
@@ -212,14 +229,12 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   const api = express.Router();
   app.use("/api", api);
   api.use(express.json({ limit: "12kb" }));
-  const canSetup = (req: express.Request) =>
-    !!options.localSetup &&
-    !state.admin &&
-    !envAdmin &&
-    !state.cities.some((c) => c.auth) &&
+  const localHost = (req: express.Request) =>
     ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "") &&
     ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname) &&
     !req.get("x-forwarded-for");
+  const canSetup = (req: express.Request) =>
+    !!options.localSetup && !state.admin && !envAdmin && !state.cities.some((c) => c.auth) && localHost(req);
   api.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     const origin = req.get("origin");
@@ -264,7 +279,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   function change(by: string, city: string, action: (draft: State) => string | void, isDemo = false) {
     const draft = structuredClone(state);
     const text = action(draft);
-    if (text) draft.events.unshift({ text, by, at: Date.now(), city, ...(isDemo ? { demo: true } : {}) });
+    if (text) draft.events.unshift({ text, by, at: Date.now(), city, ...(isDemo || showcase ? { demo: true } : {}) });
     draft.events.length = Math.min(draft.events.length, 4000);
     save.run(JSON.stringify(draft));
     state = draft;
@@ -275,7 +290,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     desk.touch(city, (): DeskInput => ({
       now: Date.now(),
       cases: state.cases.filter((c) => c.city === city && (!c.closed || c.same)),
-      units: state.units.filter((u) => u.city === city),
+      units: state.units.filter((u) => u.city === city).map((u) => u.operator ? { ...u, paused: true } : u),
       relief: state.landmarks.filter((l) => l.city === city && l.kind === "relief"),
       localities: city === home.id ? home.localities : [{ id: city, ...state.cities.find((c) => c.id === city)!.center, name: state.cities.find((c) => c.id === city)!.name, aliases: [] }],
     }));
@@ -305,7 +320,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   };
   const demo = new Demo(
     {
-      units: () => state.units.filter((u) => u.demo && !u.paused),
+      units: () => state.units.filter((u) => u.demo && !u.operator && !u.paused),
       target: (caseId) => state.cases.find((c) => c.id === caseId && !c.closed)?.point ?? null,
       relief: (unitId) => {
         const u = state.units.find((u) => u.id === unitId)!;
@@ -315,7 +330,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         const u = state.units.find((u) => u.id === unitId)!;
         u.point = p;
         u.measured = Date.now();
-        u.source = "gps";
+        u.source = "manual";
         u.way = way;
       },
       arrive: (unitId, caseId) => perform(unitId, { action: "arrive", caseId }),
@@ -356,7 +371,17 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const c = d.cases.find((c) => c.id === ride.caseId);
           if (c) c.picked -= ride.seats;
         }
-        d.units = d.units.filter((u) => !u.demo);
+        d.units = d.units.filter((u) => !u.demo || u.operator);
+        for (const u of d.units.filter((u) => u.operator)) {
+          u.aboard = [];
+          u.stops = [];
+          u.arrived = u.paused = false;
+          u.trail = [];
+          u.point = { ...PHONE_START };
+          u.source = "manual";
+          u.measured = Date.now();
+          delete u.reliefId;
+        }
         d.landmarks = d.landmarks.filter((l) => !l.demo);
         for (const l of d.landmarks) if (l.city === home.id) delete l.sheltered;
         d.events = d.events.filter((e) => !e.demo);
@@ -371,7 +396,18 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       }
       return { start: "Started the demo", stop: "Paused the demo", clear: "Cleared the demo" }[action];
     }, true);
-    if (action === "start") demo.start();
+    if (action === "start") {
+      const opening = showcase && demo.next === 0;
+      demo.start();
+      if (opening) {
+        // The administrator opens an existing rescue. Only seeded records can
+        // be part of the opening scene, never a request submitted on a phone.
+        const c = state.cases.find((c) => c.demo && c.event === home.demo.reports[0].event);
+        const u = state.units.find((u) => u.demo && !u.operator && u.name === home.demo.fleet[0].name);
+        if (u && c) change("Administrator · opening scene", home.id, (d) =>
+          act(d, d.units.find((x) => x.id === u.id)!, { action: "assign", caseId: c.id, seats: Math.min(c.people, u.capacity), first: true }), true);
+      }
+    }
   }
   if (state.demo) {
     demo.next = state.demo.next;
@@ -380,8 +416,22 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   for (const c of state.cities) look(c.id);
 
   api.get("/access", (req, res) =>
-    res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin || state.cities.some((c) => c.auth)), cities: openCities() }),
+    res.json({ setup: canSetup(req), configured: !!(envAdmin || state.admin || state.cities.some((c) => c.auth)), cities: openCities(),
+      ...(showcase && localHost(req) ? { quickCode: DESK_CODE } : {}) }),
   );
+  api.get("/pair", (_req, res) => {
+    staff(res, true);
+    check(showcase, "Device pairing is only available in the demo.", 404);
+    const origin = showcase.phoneOrigin;
+    const qr = (path: string) => {
+      if (!origin) return null;
+      const code = qrcode(0, "M");
+      code.addData(origin + path);
+      code.make();
+      return code.createDataURL(6, 24);
+    };
+    res.json({ origin, resident: qr("/"), operator: qr("/operator"), unit: PHONE_BOAT, code: BOAT_CODE });
+  });
   // Public: where help goes, and where floods have been before.
   api.get("/city", (req, res) => {
     const wanted = state.cities.find((c) => c.id === req.query.id) ?? state.cities[0];
@@ -441,12 +491,16 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const b = z
       .strictObject({
         role: z.enum(["super", "admin", "operator"]),
-        password,
+        password: showcase ? z.string().regex(/^\d{4}$/) : password,
         name: name.optional(),
         city: name.optional(),
         setup: z.boolean().optional(),
       })
       .parse(req.body);
+    if (showcase) {
+      check(!b.setup && (!b.city || b.city === home.id) && (b.role === "operator" ? b.name === PHONE_BOAT : b.role === "admin" && localHost(req)),
+        "Open the Hyderabad control room on the host laptop.", 403);
+    }
     const city = state.cities.find((c) => c.id === b.city) ?? state.cities[0];
     if (b.role !== "operator" && b.setup) {
       check(canSetup(req), "Local setup is unavailable.", 403);
@@ -459,12 +513,14 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     // The owner's passphrase opens every city. A city passphrase opens only its own desk.
     const top = envAdmin || state.admin;
     const saved = b.role === "operator" ? [u?.auth] : b.role === "super" ? [top] : [city.auth, top];
-    check(saved.some((s) => s && matches(b.password, s)), "Check the name and passphrase.", 401);
+    check(saved.some((s) => s && matches(b.password, s)), showcase ? "Check the four-digit demo code." : "Check the name and passphrase.", 401);
+    if (showcase && b.role === "admin" && !state.demo) setDemo("start");
     const token = id() + id();
     sessions.set(digest("Bearer " + token), { role: b.role, city: u?.city ?? city.id, unitId: u?.id, until: Date.now() + 8 * 3600000 });
     res.json({ token });
   });
   api.post("/logout", (_req, res) => {
+    if (res.locals.staff?.role === "operator") lastOperatorRead = 0;
     sessions.delete(res.locals.token);
     res.json({ ok: true });
   });
@@ -487,7 +543,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
           const { owner, ...own } = c;
           const unit = state.units.find((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
           const to = state.landmarks.find((l) => l.id === unit?.reliefId);
-          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, ...(unit.demo ? { crewDemo: true } : {}), crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
+          return { ...own, assigned: sum(assigned(state, c)), ...(unit ? { crew: unit.name, arrived: unit.arrived && unit.stops[0]?.caseId === c.id, ...(unit.demo ? { crewDemo: true } : {}), crewKm: +haversineKm(unit.point, c.point).toFixed(1) } : {}), ...(to ? { relief: { name: to.name, point: to.point } } : {}) };
         })
         .reverse(),
     );
@@ -511,7 +567,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
       "You already sent this report. Check My reports.",
     );
     change("Resident", city.id, (d) => {
-      d.cases.push({ ...b, owner, id: ref, city: city.id, picked: 0, safe: 0, created: now, updated: now });
+      d.cases.push({ ...b, ...(showcase ? { device: true, demo: true, phone: "" } : {}), owner, id: ref, city: city.id, picked: 0, safe: 0, created: now, updated: now });
       return "Received " + (b.people ? "rescue request" : "flood report") + " · " + ref.slice(0, 6);
     });
     res.status(201).json({ id: ref });
@@ -534,6 +590,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   api.get("/desk", (_req, res) => {
     const who = staff(res);
     if (who.role === "admin") lastDeskRead = Date.now();
+    if (who.role === "operator") lastOperatorRead = Date.now();
     const units = state.units
       .filter((u) => u.city === who.city && (who.role === "admin" || u.id === who.unitId))
       .map(({ auth, ...u }) => u);
@@ -549,6 +606,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     const admin = who.role === "admin";
     res.json({
       role: who.role,
+      ...(admin && showcase ? { operatorOnline: Date.now() - lastOperatorRead < 10000 } : {}),
       city,
       units,
       cases,
@@ -560,6 +618,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/landmarks", (req, res) => {
     const { city } = staff(res, true);
+    check(!showcase, "The demo uses predefined relief points.", 403);
     const b = landmark.parse(req.body);
     change("Administrator", city, (d) => {
       d.landmarks.push({ id: id(), city, ...b });
@@ -569,6 +628,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/landmarks/:id/remove", (req, res) => {
     const { city } = staff(res, true);
+    check(!showcase, "The demo uses predefined relief points.", 403);
     change("Administrator", city, (d) => {
       const item = d.landmarks.find((l) => l.id === req.params.id && l.city === city);
       check(item, "That landmark is no longer available.");
@@ -580,6 +640,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   });
   api.post("/units", (req, res) => {
     const { city } = staff(res, true);
+    check(!showcase, "Use the dedicated phone crew for this demo.", 403);
     const b = unit.parse(req.body);
     change("Administrator", city, (d) => {
       check(
@@ -611,6 +672,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     change("Administrator", city, (d) => {
       const c = d.cases.find((c) => c.id === req.params.id && c.city === city), to = d.cases.find((c) => c.id === b.into && c.city === city);
       check(c && to && c !== to && !c.closed && !to.closed, "One of these reports was just closed. Check again.");
+      check(c.device === to.device, "Keep device and scenario reports separate.");
       check(!assigned(d, c).length && !c.picked, "A crew is already on this report.");
       for (const other of d.cases) if (other.same === c.id) other.same = to.id;
       c.same = to.id;
@@ -650,6 +712,7 @@ export function operations(options: { file: string; adminKey?: string; localSetu
   const action = z.discriminatedUnion("action", [
     z.strictObject({
       action: z.literal("assign"),
+      updated: z.number().optional(),
       caseId: name,
       seats: z.int().positive(),
       first: z.boolean(),
@@ -693,6 +756,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
     change(admin ? "Administrator" : (state.units.find((u) => u.id === who.unitId)?.name ?? "Operator"), who.city, (d) => {
       const u = d.units.find((u) => u.id === req.params.id && u.city === who.city);
       check(u, "Crew unavailable.", 404);
+      if (admin && u.operator && ["arrive", "pickup", "land"].includes(b.action))
+        throw new Problem(403, "Confirm the pickup or landing on the operator phone.");
       return act(d, u, b);
     });
     res.json({ ok: true });
@@ -727,6 +792,8 @@ export function operations(options: { file: string; adminKey?: string; localSetu
         const stop = u.stops.find((p) => p.caseId === c.id);
         const label = u.name + " · " + c.place + " · " + c.id.slice(0, 6);
         if (b.action === "assign") {
+          check(b.updated === undefined || b.updated === c.updated, "Report changed. Review the current request.");
+          if (showcase) check(!!u.operator === !!c.device, "Boat 7 handles phone requests. Automated crews handle the scenario.");
           check(!u.paused && !stop, "This crew is unavailable or already assigned here.");
           check(b.seats <= u.capacity - sum(u.aboard) - sum(u.stops), "Not enough free seats.");
           check(b.seats <= c.people - c.picked - sum(assigned(d, c)), "Fewer people now need a place.");

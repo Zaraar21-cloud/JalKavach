@@ -9,6 +9,8 @@
   "scripts": {
     "preview": "npm start",
     "start": "node --env-file-if-exists=.env src/start.ts",
+    "demo": "node --env-file-if-exists=.env src/start.ts --demo",
+    "desk": "node --env-file-if-exists=.env src/start.ts --desk",
     "test": "node --test \"tests/**/*.test.ts\"",
     "check": "tsc --noEmit",
     "smoke": "node --env-file-if-exists=.env scripts/smoke-gemini.ts",
@@ -19,6 +21,7 @@
     "@google/genai": "~3.11.0",
     "express": "^5.1.0",
     "maplibre-gl": "^6.22.0",
+    "qrcode-generator": "^2.0.4",
     "zod": "^4.0.0"
   },
   "devDependencies": {

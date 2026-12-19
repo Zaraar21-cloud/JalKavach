@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- City portraits for the control room directory. All shapes are drawn at the same scale. -->
+  <defs>
+    <g id="spire">
+      <path fill="#bd754b" d="M-6 88V25H6V88Z"/>
+      <path fill="#ffda93" d="M-6 88V25H2V88Z"/>
+      <path stroke="#965135" stroke-width="1.6" d="M-6 85V25M6 85V25M-1 71V64M-1 45V39M-1 33V28"/>
+      <path fill="#ffcb78" stroke="#ad603d" stroke-width="1.5" d="M-7 22h14v5H-7zM-8 35h16v4H-8zM-8 48h16v4H-8zM-7 57h14v4H-7zM0 10Q-8 17-5 22H5Q8 17 0 10Z"/>
+      <path stroke="#8f4d36" stroke-width="1.5" d="M0 6v6M-9 22H9M-9 35H9M-9 48H9M-8 57H8"/>
+      <path fill="#fff3c4" d="M-6 23H5v1H-6zM-6 36H5v1H-6zM-6 49H5v1H-6zM-6 58H5v1H-6z"/>
+    </g>
+    <g id="minaret"><path fill="#eea657" d="M-5 86V30H5V86Z"/><path fill="#a15a3d" d="M1 86V30H5V86Z"/><path fill="#9b5041" d="M-6 26h12v5H-6zM-6 46h12v4H-6zM-6 58h12v4H-6zM0 14Q-7 20-4 25H4Q7 20 0 14Z"/></g>
+    <g id="turret"><path fill="#d99560" d="M-5 0h10v24H-5z"/><path fill="#9a584b" d="M-6 1H6v3H-6zM-1 7h2v7H-1zM0-10Q-6-7-5 0H5Q6-7 0-10"/></g>
+    <g id="water"><path fill="#adddf5" d="M4 85h112l-9 5H13Z"/><path stroke="#5593b9" stroke-width="2" stroke-linecap="round" d="M12 87h96M24 93h25m6 0h29"/></g>
+  </defs>
+  <symbol id="hyderabad" viewBox="0 0 120 100">
+    <path fill="#ab6945" d="M26 29h68v57H79V69Q79 57 60 49Q41 57 41 69V86H26Z"/>
+    <path fill="#ffca7b" d="M28 31h64v55H82V69Q82 55 60 46Q38 55 38 69V86H28Z"/>
+    <path fill="#884833" d="M25 30h70v4H25zM25 44h70v2H25zM25 83h14v3H25zM81 83h14v3H81z"/>
+    <path stroke="#95492e" stroke-width="4" stroke-dasharray="3.3 3.8" d="M31 39h60"/>
+    <path fill="#fff4c7" stroke="#8d4c36" stroke-width="1.4" d="M55 38a5 5 0 1 0 10 0 5 5 0 1 0-10 0"/>
+    <path stroke="#804332" stroke-width="1.4" fill="none" d="M60 35v3l3 1"/>
+    <path fill="#fff2c1" d="M38 50h5l-5 5zm44 0h-5l5 5zM32 28h56v2H32z"/>
+    <use href="#minaret" x="36" y="-2"/><use href="#minaret" x="84" y="-2"/>
+    <use href="#spire" x="21"/><use href="#spire" x="99"/>
+    <path fill="#8e4c36" d="M10 85h31v4H10zM79 85h31v4H79z"/>
+    <path stroke="#b5724e" stroke-width="2" stroke-linecap="round" d="M5 90h110"/>
+  </symbol>
+  <symbol id="mumbai" viewBox="0 0 120 100">
+    <path fill="#b68057" d="M10 44h100v42H77V63Q77 54 60 45Q43 54 43 63V86H10Z"/>
+    <path fill="#ebc28b" d="M13 48h94v37H81V62Q79 51 60 42Q41 51 39 62V85H13Z"/>
+    <path fill="#dcaa73" d="M30 86V28h60v58H80V59Q79 50 60 43Q41 50 40 59V86Z"/>
+    <path fill="#825548" d="M27 28h66v5H27zM12 44h17v4H12zM91 44h17v4H91zM33 38h54v3H33zM16 84V65q5-14 10 0v19zm78 0V65q5-14 10 0v19z"/>
+    <use href="#turret" x="32" y="22"/><use href="#turret" x="88" y="22"/><use href="#turret" x="14" y="38"/><use href="#turret" x="106" y="38"/>
+    <path stroke="#996349" stroke-width="4" stroke-dasharray="3 3" d="M39 25h44M16 54h14M93 54h13"/>
+    <use href="#water"/>
+  </symbol>
+  <symbol id="bengaluru" viewBox="0 0 120 100">
+    <path fill="#e0c9a6" d="M9 44h102v42H9Z"/>
+    <path fill="#98735e" d="M7 44h106v5H7zm3 13h100v3H10zm0 12h100v3H10zm0 12h100v3H10z"/>
+    <path stroke="#835f52" stroke-width="35" stroke-dasharray="3 5" d="M14 64h93"/>
+    <path fill="#d2af7b" d="M43 42V30h34v12z"/>
+    <path fill="#61968e" d="M43 30q2-12 17-16 15 4 17 16zM13 42q0-10 8-12 8 2 8 12zM91 42q0-10 8-12 8 2 8 12z"/>
+    <path fill="#e4a441" d="M58 16V7h4v9z"/>
+    <path fill="#fff0ca" d="M37 44h46v38H37z"/>
+    <path stroke="#ae8056" stroke-width="27" stroke-dasharray="3 5" d="M39 63h44"/>
+    <path fill="#bf9867" d="M32 45l28-10 28 10v4H32zM35 78h50v4H35zm-4 5h58v4H31z"/>
+    <path fill="#599579" d="M4 87q2-15 14-6 7-4 13 6zm85 0q2-14 11-6 14-12 16 6z"/>
+  </symbol>
+  <symbol id="chennai" viewBox="0 0 120 100">
+    <path fill="#db7654" d="M10 87V52h100v35Z"/>
+    <path stroke="#924a45" stroke-width="28" stroke-dasharray="5 5" d="M12 69h96"/>
+    <path stroke="#ffe0b2" stroke-width="3" d="M9 52h102M9 67h102M9 83h102"/>
+    <path fill="#ca5b44" d="M47 87V28h26v59zM11 52V39l8-8 8 8v13zm82 0V39l8-8 8 8v13z"/>
+    <path fill="#934140" d="M44 28L60 7l16 21zm-36 10 11-15 11 15zm82 0 11-15 11 15zM54 85V70q6-11 12 0v15Z"/>
+    <path stroke="#fff3d8" stroke-width="3" d="M44 28h32M45 50h30M45 57h30M45 85h30"/>
+    <circle cx="60" cy="39" r="8" fill="#fff7e2" stroke="#863b32" stroke-width="2"/>
+    <path fill="none" stroke="#833936" stroke-width="2" d="M60 33v6h4M6 88h108"/>
+  </symbol>
+  <symbol id="kolkata" viewBox="0 0 120 100">
+    <path fill="#729bb9" d="M8 53h104v34H8z"/>
+    <path fill="#e6e3d5" d="M10 50h100v34H10zM39 49V33h42v16z"/>
+    <path fill="#648399" d="M39 34q1-17 21-21 20 4 21 21zM9 47q0-11 10-13 10 2 10 13zm82 0q0-11 10-13 10 2 10 13z"/>
+    <path stroke="#788b96" stroke-width="2" d="M60 15V5M19 35v-7m82 7v-7M7 49h106M36 34h48"/>
+    <path stroke="#8a9dab" stroke-width="30" stroke-dasharray="4 5" d="M13 69h94"/>
+    <path fill="#fff7e4" d="M32 84V56l28-13 28 13v28H72V67q-12-20-24 0v17Z"/>
+    <path fill="none" stroke="#7b8994" stroke-width="3" d="M30 56l30-13 30 13M37 60v22m6-22v22m34-22v22m6-22v22"/>
+    <use href="#water"/>
+  </symbol>
+  <symbol id="delhi" viewBox="0 0 120 100">
+    <path fill="#bf7049" d="M32 84V27h56v57H71V61q-11-24-22 0v23z"/>
+    <path fill="#efb679" d="M25 85V26h56v59H70V59q-16-28-32 0v26Z"/>
+    <path fill="#ca7951" d="M21 26h65v6H21zM27 16h54v9H27zM34 11h40v5H34zM21 78h20v8H21zm46 0h18v8H67z"/>
+    <path fill="#97563e" d="M21 32h65v2H21zM21 86h67v3H21zM24 57h14v4H24zm46 0h13v4H70z"/>
+    <path stroke="#efbc89" stroke-width="3" d="M18 90h76M33 21h40"/>
+    <path fill="#699678" d="M4 87q2-16 10-9l6 9zm82 0q3-14 11-7 11-16 19 7z"/>
+  </symbol>
+</svg>

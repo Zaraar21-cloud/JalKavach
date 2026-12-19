@@ -16,4 +16,8 @@ The shield holds a sunrise over three waves. The same geometry appears in the ta
 
 ## Interaction
 
-Residents can request rescue without creating an account. Administrators review priority and allocate seats. Operators see only their own manifest and update the route. A receipt, assignment, boarding and landing mean different things. Show all four distinctly. No artificial events, clock controls or seeded operational records.
+Residents can request rescue without creating an account. Administrators review priority and allocate seats. Operators see only their own manifest and update the route. Show receipt, assignment, arrival, boarding and landing distinctly. Keep the operational database independent of the local demonstration.
+
+## Demonstration
+
+The city directory pairs a Hyderabad river scene with six illustrated landmarks. Only Hyderabad opens. A warm Demo label identifies the exercise throughout. The same angled models recur in the loading sequence, map markers, fleet and relief lists. A phone report stays within reach above the scrolling desk until assigned or reviewed. The operator sees the current pickup before secondary position controls. Use one-second desk polling while the demo is visible, preserve drafts and respect reduced motion.

@@ -1,4 +1,4 @@
-import { h, icon } from "./dom.js";
+import { h, icon, model } from "./dom.js";
 import { vessel } from "./vessel.js";
 import { shade } from "./flood-map.js";
 
@@ -10,7 +10,7 @@ const campusLabels = [
 const river = { lat: 17.3816, lng: 78.5005 };
 const xy = (p) => [p.lng, p.lat];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-const POLL = 3500; // crews glide from one desk update to the next
+export const POLL = document.body.dataset.showcase ? 1000 : 3500;
 const MX = Math.cos((17.38 * Math.PI) / 180) * 111320,
   MY = 110574;
 const metres = (a, b) => Math.hypot((a.lng - b.lng) * MX, (a.lat - b.lat) * MY);
@@ -343,10 +343,9 @@ export async function createMap(box, on) {
     for (const [name, lat, lng] of campusLabels) mark("campus:" + name, name, { lat, lng }, () => h("div", { class: "blocklabel" }, name), "only-close");
     const places = data.landmarks?.length ? data.landmarks : (info?.relief ?? []).map((r) => ({ ...r, kind: "relief" }));
     for (const l of places) {
-      const full = l.capacity ? Math.min(1, (l.sheltered ?? 0) / l.capacity) : 0;
       mark("place:" + l.id, JSON.stringify([l.name, l.kind, l.sheltered, l.capacity, selected === l.id]), l.point, () =>
         h("button", { type: "button", class: "land land-" + l.kind + (selected === l.id ? " chosen" : ""), title: l.name, "aria-label": l.name, onclick: () => !selecting && on.select("place", l.id) },
-          h("i", { style: { "--full": full } }, icon(l.kind === "office" ? "shield" : l.kind === "relief" ? "house" : "pin", l.kind === "relief" ? 18 : 15)),
+          model(l.kind, l.kind === "office" ? 62 : 51),
           h("span", {}, l.name, l.kind === "relief" && l.capacity ? h("small", {}, (l.sheltered ?? 0) + "/" + l.capacity) : null)), "spot");
       if (l.kind === "relief" && data.units) items.push(l.point);
     }
@@ -370,7 +369,7 @@ export async function createMap(box, on) {
         stops = u.stops.map((s) => cases.find((c) => c.id === s.caseId)?.point).filter(Boolean);
       const m = mark(key, JSON.stringify([u.name, load, u.capacity, u.id === selected, u.paused, u.kind]), was?.at ?? u.point, () =>
         h("button", { type: "button", class: "unitpin" + (u.id === selected ? " chosen" : "") + (u.paused ? " muted" : ""), title: u.name, onclick: () => !selecting && on.select("unit", u.id) },
-          u.kind === "boat" ? vessel(was?.turn ?? 60, 81) : h("i", {}, icon("team", 20)),
+          u.kind === "boat" ? vessel(was?.turn ?? 60, 81) : model("team", 61),
           h("span", {}, h("b", {}, u.name), load + "/" + u.capacity)), "crewmarker");
       if (was && was !== m) Object.assign(m, { at: was.at, way: was.way, turn: was.turn, glide: was.glide });
       glide(m, u.point, u.way);
@@ -397,7 +396,7 @@ export async function createMap(box, on) {
       mark("you", String(!!point.accuracy), point, () => h("div", { class: "you", title: point.accuracy ? "Your position" : "Selected location" }, h("b")), "myspot");
     }
     for (const f of info?.showFloods ? info.floods : [])
-      mark("past:" + f.id, f.id + selected, f, () => h("button", { type: "button", class: "pastpin" + (selected === f.id ? " chosen" : ""), title: f.name, "aria-label": "Flood of " + f.date.slice(0, 4) + " at " + f.name, onclick: () => !selecting && on.select("flood", f.id) }, f.date.slice(0, 4)), "past");
+      mark("past:" + f.id, f.id + selected, f, () => h("button", { type: "button", class: "pastpin" + (selected === f.id ? " chosen" : ""), title: f.name, "aria-label": "Flood of " + f.date.slice(0, 4) + " at " + f.name, onclick: () => !selecting && on.select("flood", f.id) }, model("flood", 38), h("span", {}, f.date.slice(0, 4))), "past");
     for (const [key, m] of marks)
       if (!seen.has(key)) {
         m.remove();

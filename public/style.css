@@ -631,22 +631,6 @@ form > .position {
   font-size: 14px;
   color: var(--muted);
 }
-.tide {
-  height: 4px;
-  background: #d8e8fa;
-  border-radius: 8px;
-  margin: 22px auto 12px;
-  width: 150px;
-  overflow: hidden;
-}
-.tide:before {
-  content: "";
-  display: block;
-  height: 100%;
-  background: #176bd2;
-  border-radius: 5px;
-  animation: tide 1.15s infinite ease-in-out;
-}
 .spinner {
   display: inline-block;
   border: 3px solid #c5def7;
@@ -666,14 +650,6 @@ form > .position {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@keyframes tide {
-  from {
-    transform: translateX(-110%);
-  }
-  to {
-    transform: translateX(110%);
   }
 }
 #atlas {
