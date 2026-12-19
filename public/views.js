@@ -2,10 +2,12 @@ import { h, icon, mount, model, s as svg } from "./dom.js";
 import { floodControls } from "./flood-map.js";
 import { createMap, POLL } from "./map.js";
 import { cityDirectory, crewEntry, pairDevices } from "./showcase.js";
-import { categories, emergencies, ringCounts, rings, urgency } from "./emergency-data.js";
+import { categories, emergencies, reportFilters, ringCounts, rings, urgency } from "./emergency-data.js";
 import { vessel } from "./vessel.js";
 import { connectDialog, messagesPage, viaTag, waiting as unread } from "./messages.js";
 import { talk } from "./voice.js";
+import { pickupLink } from "./pickup-link.js";
+import { reportAlerts } from "./report-alerts.js";
 
 const $ = (id) => document.getElementById(id);
 const div = (cls, ...kids) => h("div", { class: cls }, ...kids);
@@ -72,6 +74,7 @@ const status = (c) =>
       : c.picked > c.safe
         ? "Pickup in progress"
         : c.arrived ? "Crew at pickup"
+        : c.enRoute ? "Crew en route"
         : c.assigned
           ? "Crew assigned"
           : c.approved
@@ -81,6 +84,12 @@ const status = (c) =>
             : "Awaiting review";
 const when = (t) =>
   new Date(t).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+function reminderTime(c) {
+  const min = Math.max(0, Math.floor((c.raisedAt - c.created) / 60000));
+  const wait = min < 1 ? "under 1 min" : min < 60 ? min + " min" :
+    Math.floor(min / 60) + " hr" + (min % 60 ? " " + min % 60 + " min" : "");
+  return "Reported " + when(c.created) + " · Raised again " + when(c.raisedAt) + " · " + wait + " later";
+}
 const age = (t) => {
   const m = Math.floor((Date.now() - t) / 60000);
   return m <= 0 ? "just now" : m < 60 ? m + " min ago" : when(t);
@@ -95,7 +104,7 @@ export async function start(api) {
     owner = role === "super",
     admin = role === "admin",
     resident = role === "resident";
-  let tab = resident ? "home" : admin ? "requests" : owner ? "cities" : "crew",
+  let tab = resident ? "home" : admin ? "dashboard" : owner ? "cities" : "crew",
     view = "",
     filter = "open",
     priorityFilter = "",
@@ -144,6 +153,16 @@ export async function start(api) {
   const shelters = () => (data.landmarks?.length ? data.landmarks.filter((l) => l.kind === "relief") : (city?.relief ?? []));
   const reading = (id) => data.brief?.cases[id];
   const active = () => data.cases.filter((c) => !c.closed);
+  const alerts = admin ? reportAlerts((id) => {
+    if (report(id)) go("case", id, "requests");
+    else notify("This report is no longer available.");
+  }) : role === "operator" ? reportAlerts((id) => {
+    const u = data.units[0];
+    if (!u?.stops.some(s => s.caseId === id)) return notify("Pickup changed. Check your route.");
+    go("", u.id, "crew");
+    document.getElementById("pickup-" + id)?.scrollIntoView({ block: "center" });
+    map.focus(report(id)?.point);
+  }, true) : null;
   function notify(text) {
     $("toast").textContent = text;
     $("toast").classList.add("show");
@@ -157,6 +176,7 @@ export async function start(api) {
   };
   addEventListener("pagehide", stopGps);
   function resetStaff() {
+    alerts?.reset();
     query = priorityFilter = ringFilter = "";
     ringSeen.clear();
     arrivals = null;
@@ -199,7 +219,10 @@ export async function start(api) {
     tab = nextTab;
     view = next;
     selected = id;
+    const wasHome = document.body.classList.contains("dash");
     render(true);
+    // The dashboard map is wide and short, the other pages have a tall one. Frame the reports again after a switch.
+    if (!id && wasHome !== document.body.classList.contains("dash")) setTimeout(() => { if (!selected && !picking) map.fit(); }, 60);
     content.scrollTop = 0;
     const focus = content.querySelector("h1");
     if (focus) {
@@ -236,7 +259,6 @@ export async function start(api) {
       return;
     }
     if (n !== sequence) return;
-    const fresh = admin && api.token && data.role && result.cases?.find((c) => (c.device || c.via) && !report(c.id));
     // More words for a rescue that is already open. They join that report, so say so.
     const more = admin && api.token && data.role && result.messages?.find((m) => m.caseId && m.state !== "reading" && report(m.caseId) && !data.messages?.some((x) => x.id === m.id && x.caseId));
     const asks = admin && api.token && data.role && unread(result.messages).find((m) => !unread(data.messages).some((x) => x.id === m.id));
@@ -246,14 +268,14 @@ export async function start(api) {
     else if (owner) data = { cases: [], units: [], landmarks: [], events: [], cities: result.cities };
     else if (result.role === role) data = result;
     else return logout();
+    const fresh = alerts && api.token && alerts.update(data);
     checking = false;
     isOffline = false;
     if (!resident && api.token && !admin && !owner) selected = data.units[0]?.id || "";
     render(force);
-    if (fresh) {
-      notify((fresh.via ? "New report by message · " : "New phone report · ") + fresh.place);
+    if (admin && fresh) {
       void refreshHeat();
-      if (!view && tab === "requests" && filter === "open" && !query && !priorityFilter && !ringFilter) content.scrollTop = 0;
+      if (!view && tab === "requests" && filter === "open" && !query && (!priorityFilter || priorityFilter === "recent") && !ringFilter) content.scrollTop = 0;
     }
     if (more && !fresh) {
       updated.set(more.caseId, Date.now());
@@ -302,7 +324,8 @@ export async function start(api) {
         await refresh(true);
       }
       if (e.status === 409) await refresh(true);
-      notify(e.message);
+      notify(path.endsWith("/raise") && e.message === "Unknown route."
+        ? "Reminder not sent. Restart the server to enable reminders." : e.message);
     } finally {
       sending = false;
       document.body.classList.remove("saving");
@@ -673,9 +696,15 @@ export async function start(api) {
     if (showcase) {
       if (owner) return [title("Hyderabad"), p("City management is available on the private desk.")];
       if (isOffline) return [busy(), button("Try again", "reset", () => refresh(true))];
-      const enter = (values) => save("login", { role, ...values }, () => go("", "", admin ? "requests" : "crew"));
+      const enter = (values) => save("login", { role, ...values }, () => go("", "", admin ? "dashboard" : "crew"));
       if (admin) return [cityDirectory(access, (city, password) => enter({ city, password }))];
-      return [crewEntry((password) => enter({ name: "Boat 7", password }))];
+      if (!access.boats?.length) return [
+        title("Crew list unavailable"),
+        p("This server did not return the demo fleet. Restart the updated demo and open its operator page."),
+        button("Retry", "reset", () => refresh(true), "primary"),
+      ];
+      return [crewEntry(access.boats, (name) => enter({ name })),
+        button("Refresh crew list", "reset", () => refresh(true), "link")];
     }
     const setup = (admin || owner) && access.setup;
     return [
@@ -822,6 +851,7 @@ export async function start(api) {
       div("row", staff && reading(c.id) ? level(c, reading(c.id)) : severity(c), h("small", {}, ref(c) + " · " + when(c.created))),
       staff && c.via && viaTag(c.via),
       title(c.place, true),
+      c.raisedAt && h("small", {}, reminderTime(c)),
       h("strong", { "aria-live": "polite" }, status(c)),
       !staff && c.people > 0 && (!c.closed || c.safe === c.people) &&
         h("ol", { class: "journey", "aria-label": "Pickup progress" },
@@ -865,6 +895,26 @@ export async function start(api) {
         div(
           "record",
           description(c),
+          !c.closed && c.people > c.picked &&
+            (c.raisedAt && Date.now() - c.raisedAt < 300000
+              ? h("button", { class: "secondary raised-confirmed", type: "button", disabled: true, role: "status" }, icon("check"), "Alerted again")
+              : button("Still unresolved", "update", async (event) => {
+                  if (sending) return;
+                  const target = event.currentTarget;
+                  target.disabled = true;
+                  target.textContent = "Alerting desk…";
+                  try {
+                    await save("cases/" + c.id + "/raise", {}, () => {
+                      notify("Alerted again · " + ref(c));
+                      reminders?.postMessage("raised");
+                    });
+                  } finally {
+                    if (target.isConnected) {
+                      target.disabled = false;
+                      target.replaceChildren(icon("update"), "Still unresolved");
+                    }
+                  }
+                }, "secondary")),
           !c.closed && !c.point && button("Add my location", "pin", () => placeCase(c), "primary"),
           !c.closed &&
             !c.picked &&
@@ -891,7 +941,12 @@ export async function start(api) {
   }
   /** A pulse must survive the redraws that happen while it runs, so each one remembers when it began. */
   const lag = (at) => ({ "--lag": Math.min(0, at - Date.now()) + "ms" });
-  function ringRow() {
+  function ringRow(open = (key, on) => {
+    ringFilter = on || key === "total" ? "" : key;
+    filter = on ? "open" : "all";
+    priorityFilter = query = "";
+    render(true);
+  }) {
     const counts = ringCounts(data.cases), now = Date.now();
     return h("div", { class: "rings", role: "group", "aria-label": "Reports by approval and location" },
       Object.entries(rings).map(([key, { label, symbol, hint }]) => {
@@ -899,11 +954,11 @@ export async function start(api) {
         let s = ringSeen.get(key);
         if (!s || s.n !== n || s.share !== share) ringSeen.set(key, (s = { n, share, from: s?.share ?? share, delta: s ? n - s.n : 0, at: now }));
         const up = s.delta > 0 && now - s.at < MOTION;
-        const on = ringFilter === key;
+        const on = !onDashboard() && ringFilter === key;
         return h("button", { type: "button", class: "ring ring-" + key + (up ? " up" : ""), title: hint, "data-k": "ring-" + key,
           style: { ...lag(s.at), "--from": 100 - s.from, "--to": 100 - share },
           "aria-pressed": String(on), "aria-label": label + ", " + n + (n === 1 ? " report. " : " reports. ") + hint,
-          onclick: () => { ringFilter = on || key === "total" ? "" : key; filter = on ? "open" : "all"; priorityFilter = query = ""; render(true); } },
+          onclick: () => open(key, on) },
           h("span", { class: "dial" },
             svg("svg", { viewBox: "0 0 60 60", "aria-hidden": "true" },
               svg("circle", { class: "track", cx: 30, cy: 30, r: 26.5 }),
@@ -940,6 +995,38 @@ export async function start(api) {
       }),
       list.length > 1 && button(sendingAll ? "Sending…" : "Send all " + list.length, "check", all, "soft"),
       ...b.checks.filter((x) => report(x.caseId)).slice(0, 2).map((x) => h("button", { type: "button", class: "checkline", onclick: () => go("case", x.caseId) }, icon("ask", 20), h("span", {}, h("strong", {}, "Check first"), h("small", {}, x.question)), icon("next", 16))));
+  }
+  function bandRow(counts, pressed, pick) {
+    return h("div", { class: "urgency-grid", role: "group", "aria-label": pressed === null ? "Open reports by priority or recency" : "Filter by priority or recency" },
+      Object.entries(reportFilters).map(([key, { label, symbol, hint }]) =>
+        h("button", { type: "button", class: "band-" + key, title: hint, "data-k": "band-" + key,
+          "aria-pressed": pressed === null ? null : String(pressed === key), onclick: () => pick(key) },
+          div("", icon(symbol, 20), h("strong", {}, counts[key])), h("span", {}, label))));
+  }
+  function noteArrivals() {
+    const first = !arrivals;
+    arrivals ??= new Map();
+    for (const c of data.cases) if (!arrivals.has(c.id)) arrivals.set(c.id, first ? 0 : Date.now());
+  }
+  const onDashboard = () => admin && !!api.token && !view && tab === "dashboard";
+  /** The numbers and the most urgent cards. Each one opens the matching list in Emergencies. */
+  function dashboard() {
+    const { counts, rows, recent } = emergencies(data, "open", "critical");
+    const list = (scope, band = "", ring = "") => {
+      filter = scope;
+      priorityFilter = band;
+      ringFilter = ring;
+      query = "";
+      go("", "", "requests");
+    };
+    noteArrivals();
+    return [
+      div("dash-numbers",
+        ringRow((key) => list("all", "", key === "total" ? "" : key)),
+        bandRow({ ...counts, recent }, null, (key) => list("open", key))),
+      div("queue-head", title("Top critical"), rows.length > 0 && button("Search critical reports", "search", () => list("open", "critical"), "link")),
+      rows.length ? div("emergency-list", rows.slice(0, 6).map(emergencyRow)) : empty("No critical reports open", "Other reports are under Emergencies.", "check"),
+    ];
   }
   function requests() {
     const initial = emergencies(data, filter, priorityFilter, query, ringFilter);
@@ -978,7 +1065,7 @@ export async function start(api) {
       if (moves) moves.hidden = narrowed;
       results.hidden = !narrowed;
       results.textContent = rows.length + (rows.length === 1 ? " match" : " matches") +
-        (ringFilter ? " · " + rings[ringFilter].label : "") + (priorityFilter ? " · " + categories[priorityFilter].label : "");
+        (ringFilter ? " · " + rings[ringFilter].label : "") + (priorityFilter ? " · " + reportFilters[priorityFilter].label : "");
       const waitingForPhone = !narrowed && filter === "devices";
       listing.replaceChildren(...(rows.length ? rows.map(emergencyRow) : [
         empty(waitingForPhone ? "No phone reports yet" : narrowed ? "No matches" : "No reports here",
@@ -988,9 +1075,7 @@ export async function start(api) {
       ].filter(Boolean)));
       map.highlight(narrowed || filter === "devices" || filter === "closed" ? rows.map((c) => c.id) : null);
     }
-    const first = !arrivals;
-    arrivals ??= new Map();
-    for (const c of data.cases) if (!arrivals.has(c.id)) arrivals.set(c.id, first ? 0 : Date.now());
+    noteArrivals();
     show(initial.rows);
     return [
       div("queue-head", title("Emergencies"), data.demo?.on && data.demo.left > 0 &&
@@ -1000,12 +1085,7 @@ export async function start(api) {
         scopes.map(([k, t, n]) => h("button", { type: "button", "data-k": "scope-" + k,
           "aria-pressed": String(filter === k), onclick: () => { filter = k; priorityFilter = ringFilter = ""; render(true); } },
           t, h("span", {}, n)))),
-      h("div", { class: "urgency-grid", role: "group", "aria-label": "Filter by priority" },
-        Object.entries(categories).map(([key, { label, symbol, hint }]) =>
-          h("button", { type: "button", class: "band-" + key, title: hint, "data-k": "band-" + key,
-            "aria-pressed": String(priorityFilter === key),
-            onclick: () => { priorityFilter = priorityFilter === key ? "" : key; render(true); } },
-          div("", icon(symbol, 20), h("strong", {}, counts[key])), h("span", {}, label)))),
+      bandRow({ ...counts, recent: initial.recent }, priorityFilter, (key) => { priorityFilter = priorityFilter === key ? "" : key; render(true); }),
       div("queue-search", icon("search", 20), search, clear),
       results, moves, listing,
     ];
@@ -1015,15 +1095,19 @@ export async function start(api) {
     const r = reading(c.id);
     const fresh = Date.now() - (arrivals?.get(c.id) ?? 0) < MOTION;
     const summary = c.closed ? status(c)
+      : c.assigned ? (c.arrived ? "At pickup" : c.enRoute ? "En route" : "Assigned") +
+        " · " + c.assigned + " reserved" + (need(c) > 0 ? " · " + need(c) + " waiting" : "")
       : r?.same ? "Possible repeat · " + (report(r.same)?.place ?? "review")
       : !c.people ? "Flood report" : need(c) > 0 ? need(c) + " waiting"
       : c.picked > c.safe ? c.picked - c.safe + " aboard"
-      : c.assigned ? "Crew assigned · " + c.assigned + " seats" : "Landed";
+      : "Landed";
     return h("button", { type: "button", class: "emergency-row band-" + urgency(c, r) + (fresh ? " arriving" : ""), style: fresh ? lag(arrivals.get(c.id)) : {},
-      "data-k": "report-" + c.id, onclick: () => go("case", c.id) },
+      "data-k": "report-" + c.id, onclick: () => go("case", c.id, "requests") },
       div("row", h("span", { class: "tags" }, severity(c, r), c.via ? viaTag(c.via) : c.device ? pill("Phone", "ok") : c.demo && !showcase && pill("Simulated", "demo"),
-        ...proofTags(c, r), Date.now() - (updated.get(c.id) ?? 0) < 300_000 && pill("Updated", "ok")), h("small", {}, age(c.created))),
+        c.raisedAt && pill("Raised again", "again"), ...proofTags(c, r), Date.now() - (updated.get(c.id) ?? 0) < 300_000 && pill("Updated", "ok")), h("small", {}, age(c.raisedAt ?? c.created))),
       h("strong", {}, c.place),
+      c.raisedAt && h("small", { class: "reminder-time" }, reminderTime(c),
+        r?.reliability != null && r.reliability > r.proof && " · Reliability +" + (r.reliability - r.proof)),
       div("queue-meta", icon(c.closed ? "check" : c.people ? "people" : "water", 16), summary, h("small", {}, ref(c)), icon("next", 15)),
       r && r.reports > 1 && !r.same && h("small", { class: "count" }, icon("people", 15), r.sources === 1 ? r.reports + " copies of 1 message" : r.sources + " independent reporters"),
       r && !r.same && r.flags[0] && h("small", { class: "flag" }, icon("contradiction", 16), r.flags[0]));
@@ -1044,7 +1128,8 @@ export async function start(api) {
       div("row", h("h2", {}, icon("chip", 19), SOURCE[r.source] === "Gemini" ? "Gemini read this" : "Desk check"), level(c, r)),
       SOURCE[r.source] === "Gemini" && r.language !== "English" && div("translated", h("small", {}, "From " + r.language), p(r.summary)),
       ...r.flags.map((f) => div("flag", icon("contradiction", 17), f)),
-      div("proof", h("strong", {}, r.proof), h("span", {}, "of 100 proof"), h("i", { style: { "--v": r.proof / 100 } })),
+      div("proof", h("strong", {}, r.reliability ?? r.proof), h("span", {}, "of 100 reliability"), h("i", { style: { "--v": (r.reliability ?? r.proof) / 100 } })),
+      c.raisedAt && c.people > c.picked && h("small", {}, "Evidence " + r.proof + " · Resident follow-up +" + ((r.reliability ?? r.proof) - r.proof) + " · Urgency " + r.urgency + "/100"),
       h("ul", { class: "factors" }, r.factors.map((f) => h("li", { class: f.points ? "" : "off" }, icon(f.points ? "check" : "close", 13), PROOF[f.key]?.[1] ?? f.label))),
       r.reports > 1 && p(r.sources === 1 ? r.reports + " copies of one message. They count once." : r.reports + " reports from " + r.sources + " separate people."),
       ...twins.map((id) => div("twin", h("span", {}, h("small", {}, r.same === id ? "Same rescue as" : "Very close to"), h("strong", {}, report(id).place)), button("Join them", "merge", () => join(id), "soft"))),
@@ -1058,7 +1143,7 @@ export async function start(api) {
   function caseView(c) {
     if (!c) return [back(), p("Report is no longer available.")];
     const options = data.units
-      .filter((u) => (!showcase || !!u.operator === !!c.device) && !u.paused && free(u) > 0 && !u.stops.some((s) => s.caseId === c.id))
+      .filter((u) => !u.paused && free(u) > 0 && !u.stops.some((s) => s.caseId === c.id))
       .sort((a, b) => (c.point ? km(a.point, c.point) - km(b.point, c.point) : 0));
     const crews = data.units.filter((u) => [...u.stops, ...u.aboard].some((s) => s.caseId === c.id));
     const assign = c.point && form(
@@ -1074,14 +1159,10 @@ export async function start(api) {
             },
           );
       },
-      c.device && options.length
-        ? div("assigned-boat", vessel(65, 67), div("", h("strong", { id: "phone-crew" }, options[0].name),
-            h("small", {}, free(options[0]) + " seats free · " + far(km(options[0].point, c.point)) + " away")),
-            h("input", { type: "hidden", name: "unit", value: options[0].id }))
-        : select(
+      select(
         "Boat or team",
         "unit",
-        options.map((u) => [u.id, u.name + ", " + free(u) + " free, " + far(km(u.point, c.point))]),
+        options.map((u) => [u.id, u.name + (showcase && u.kind === "boat" ? (u.operator ? " (manual)" : " (auto)") : "") + ", " + free(u) + " free, " + far(km(u.point, c.point))]),
       ),
       shelters().length > 0 && select("Take them to", "reliefId", reliefChoices(c.point)),
       field("Seats to reserve", "seats", {
@@ -1090,7 +1171,7 @@ export async function start(api) {
         max: Math.min(need(c), options[0] ? free(options[0]) : 0),
         value: Math.min(need(c), options[0] ? free(options[0]) : 0),
       }),
-      (!c.device || options[0]?.stops.length > 0) && h("label", { class: "tick" }, h("input", { type: "checkbox", name: "first" }), "Make this the next stop"),
+      h("label", { class: "tick" }, h("input", { type: "checkbox", name: "first" }), "Make this the next stop"),
       submit("Assign crew", "send"),
     );
     if (assign) assign.elements.unit.onchange = () => {
@@ -1217,7 +1298,7 @@ export async function start(api) {
             "",
             h("strong", {}, u.name + (u.operator ? " · Phone operator" : u.demo && !showcase ? " · Simulated" : "")),
             p(u.paused ? "Off duty" : sum(u.aboard) + "/" + u.capacity + " aboard · " + free(u) + " free"),
-            h("small", {}, u.stops.length ? "Next: " + (report(u.stops[0].caseId)?.place ?? "") : u.aboard.length ? "Heading to " + (landmark(u.reliefId)?.name ?? "a relief point") : "Ready"),
+            h("small", {}, u.stops.length ? (u.arrived ? "At pickup · " : u.stops[0].departed ? "En route · " : "Assigned · ") + (report(u.stops[0].caseId)?.place ?? "") : u.aboard.length ? "Heading to " + (landmark(u.reliefId)?.name ?? "a relief point") : "Ready"),
           ),
           icon("next", 18),
         ),
@@ -1325,7 +1406,7 @@ export async function start(api) {
         "row",
         title(u.name),
         pill(
-          u.paused ? "Off duty" : u.arrived ? "At pickup" : u.stops.length ? "Assigned" : count ? "To relief point" : "On duty",
+          u.paused ? "Off duty" : u.arrived ? "At pickup" : u.stops[0]?.departed ? "En route" : u.stops.length ? "Assigned" : count ? "To relief point" : "On duty",
           u.paused ? "" : "ok",
         ),
       ),
@@ -1351,8 +1432,8 @@ export async function start(api) {
         const via = s.via || [];
         const route = (points) =>
           act("route", { caseId: c.id, updated: c.updated, via: points }, "Route updated.");
-        return div(
-          "record stop-record",
+        const link = pickupLink(u.kind, c.point, via);
+        return h("div", { class: "record stop-record", id: "pickup-" + c.id },
           div("row", h("strong", {}, (i === 0 ? "Next · " : i + 1 + " · ") + c.place), severity(c)),
           p(s.seats + " reserved · " + ref(c)),
           c.details && p(c.details),
@@ -1362,6 +1443,11 @@ export async function start(api) {
             button("Show pickup", "pin", () => map.focus(c.point), "link"),
             c.phone && h("a", { class: "link", href: "tel:" + c.phone }, icon("call", 18), c.phone),
           ),
+          !admin && i === 0 && !u.arrived && div("pickup-tools",
+            !s.departed && button("Mark en route", "next", () => act("depart", { caseId: c.id }, "Departure confirmed."), "primary"),
+            link ? h("a", { href: link.href, target: "_blank", rel: "noopener noreferrer", class: "soft" },
+              icon("pin", 18), link.label) : p("Ask the desk to confirm the pickup pin."),
+            link && h("small", {}, "Google Maps opens separately. Check flood conditions with the desk before proceeding.")),
           ...via.map((pt, j) =>
             div(
               "row",
@@ -1456,7 +1542,7 @@ export async function start(api) {
         : null,
       d.on ? button("Pause", "pause", () => run("stop", () => notify("Scenario paused.")), "soft") : button(d.started ? "Resume" : "Start the scenario", "play", () => run("start", () => { go("", "", "requests"); map.fit(); notify("The scenario is running."); }), "primary"),
       d.on && d.left > 0 && button("Next report now", "add", nextReport, "soft"),
-      (d.started || data.cases.some((c) => c.device)) && button("Clear scenario data", "reset", () => { if (confirm(showcase ? "Clear the scenario, including phone reports and assignments? Boat 7 will stay connected." : "Remove every simulated report, boat and place? Real records stay.")) run("clear", () => { map.home(); notify("Scenario cleared."); }); }, "link danger"),
+      (d.started || data.cases.some((c) => c.device)) && button("Clear scenario data", "reset", () => { if (confirm(showcase ? "Clear the scenario, including phone reports and assignments? Connected crews will stay signed in." : "Remove every simulated report, boat and place? Real records stay.")) run("clear", () => { map.home(); notify("Scenario cleared."); }); }, "link danger"),
       title("Floods it is based on", true),
       ...(city?.floods ?? []).map((f) => h("button", { type: "button", class: "record summary", onclick: () => { showFloods = true; refreshHeat.render(); showFlood(f.id); } }, h("strong", {}, f.name), h("small", {}, new Date(f.date).toLocaleDateString("en-IN", { month: "long", year: "numeric" })))),
     ];
@@ -1500,6 +1586,7 @@ export async function start(api) {
     if (view === "unit") return crew(unit(selected));
     if (view === "register" || view === "place") return register(view === "place");
     if (view === "demo") return demoPage();
+    if (tab === "dashboard") return dashboard();
     if (tab === "requests") return requests();
     if (tab === "messages")
       return messagesPage({
@@ -1550,7 +1637,10 @@ export async function start(api) {
   function render(force = false) {
     const logged = !!api.token && !resident;
     const queue = logged && admin && !view && tab === "requests";
-    $("panel").classList.toggle("queue", queue);
+    const home = onDashboard();
+    document.body.classList.toggle("desk", logged && admin);
+    document.body.classList.toggle("dash", home);
+    $("panel").classList.toggle("queue", queue || home);
     if (!queue) map.highlight(null);
     const gate = showcase && !logged && !resident && !owner;
     document.body.classList.toggle("entry", gate);
@@ -1559,8 +1649,8 @@ export async function start(api) {
     mount($("account"), JSON.stringify([logged, data.demo?.on, !!data.demo, data.operatorOnline]), () =>
       logged
         ? [showcase && admin && h("button", { type: "button", class: "connect soft", "aria-label": "Connect phones", onclick: () => pairDevices(api, notify) },
-              icon("app", 19), h("span", {}, "Connect phones"), data.operatorOnline && h("i", { title: "Boat 7 connected" })),
-           data.demo ? h("button", { type: "button", class: "demo-button " + (data.demo.on ? "demo-on" : "soft"), "aria-label": data.demo.on ? "Scenario is running. Open scenario controls" : "Open scenario controls", onclick: () => go("demo") }, icon("plan", 18), h("span", {}, data.demo.on ? "Scenario on" : "Scenario")) : null,
+              icon("app", 19), h("span", {}, "Connect phones"), data.operatorOnline && h("i", { title: "Operator connected" })),
+           data.demo && !(showcase && data.demo.on) ? h("button", { type: "button", class: "demo-button " + (data.demo.on ? "demo-on" : "soft"), "aria-label": data.demo.on ? "Scenario is running. Open scenario controls" : "Open scenario controls", onclick: () => go("demo") }, icon("plan", 18), h("span", {}, data.demo.on ? "Scenario on" : "Scenario")) : null,
            h("button", { type: "button", class: "link signout", "aria-label": "Sign out", onclick: logout }, icon("lock", 18), h("span", {}, "Sign out"))]
         : showcase ? [pill("Hyderabad", "demo"), resident && emergency()] : emergency(),
     );
@@ -1569,8 +1659,9 @@ export async function start(api) {
     mount($("inbox"), JSON.stringify([admin && logged, selected, newest?.id, waiting.length, data.operatorOnline]), () =>
       admin && logged && newest && newest.id !== selected ?
         h("button", { class: "arrived", type: "button", onclick: () => go("case", newest.id, "requests") },
-          icon("app"), div("", h("small", {}, waiting.length + (waiting.length === 1 ? " phone report" : " phone reports") + " · " + (data.operatorOnline ? "Boat 7 online" : "Boat 7 offline")), h("strong", {}, newest.place)), icon("next", 16)) : []);
+          icon("app"), div("", h("small", {}, waiting.length + (waiting.length === 1 ? " phone report" : " phone reports") + " · " + (data.operatorOnline ? "Operator online" : "No operator online")), h("strong", {}, newest.place)), icon("next", 16)) : []);
     const tabs = [
+      ["dashboard", "Dashboard", "layers"],
       ["requests", "Emergencies", "siren"],
       ["messages", "Messages", "sms"],
       ["fleet", "Fleet", "boat"],
@@ -1618,7 +1709,6 @@ export async function start(api) {
       decisionKey = nextKey;
     }
     const u = unit(selected);
-    if ($("phone-crew")) $("phone-crew").textContent = (data.units.find((x) => x.operator)?.name ?? "Phone crew") + (data.operatorOnline ? " · Online" : " · Offline");
     if (u && $("fix-time")) {
       $("fix-time").textContent = (u.demo && !u.operator ? "Automatic" : u.source === "gps" ? "GPS" : "Manual") + " · " + age(u.measured);
       $("fix-coordinates").textContent =
@@ -1637,6 +1727,8 @@ export async function start(api) {
             : "No recent administrator connection.") + " For immediate help in India, call 112.";
     showPoint();
   }
+  const reminders = typeof BroadcastChannel === "function" ? new BroadcastChannel("jal.reminders") : null;
+  if (reminders && !resident) reminders.onmessage = () => void poll();
   if (resident) voiceOn = !!(await api.request("voice").catch(() => null))?.on;
   await refresh(true);
   await refreshCity();

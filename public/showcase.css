@@ -80,7 +80,7 @@
 .crew-art { border-radius: 22px; background: #dff2ff url(/river.svg) center/cover; display: grid; place-items: center; margin-bottom: 26px; }
 .crew-art canvas { width: 60%; height: auto; }
 .crew-entry p { margin: 12px 0 24px; }
-.crew-entry input { text-align: center; font-size: 25px; font-weight: 700; padding-block: 16px; letter-spacing: .3em; }
+.crew-entry select { width: 100%; min-height: 50px; font-size: 16px; font-weight: 600; }
 #account .pill.demo { display: inline-flex; align-items: center; gap: 8px; padding: 8px 13px; font-size: 14px; }
 #account .pill.demo::before { content: ""; background: #f47b29; height: 8px; width: 8px; border-radius: 50%; }
 #account .pill.demo, .pill.demo, .demo-on, .demo-flag { color: #8c400c; background: #fff1dc; }

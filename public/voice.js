@@ -70,7 +70,7 @@ class Call {
     if (m.setupComplete) {
       this.ready = true;
       this.on.ready();
-      this.send({ realtimeInput: { text: "(The caller just connected. In one short sentence, say you are the automated JalKavach flood line and ask what is happening.)" } });
+      this.send({ realtimeInput: { text: "(The caller just connected. In one short sentence, say you are the automated JalKavach flood line and ask: Should I use your location or a different location? Wait for their choice.)" } });
     }
     const c = m.serverContent;
     if (c?.interrupted) this.hush();
@@ -140,8 +140,9 @@ export function talk(api, { where, city, done, form, notify, demo }) {
   const box = h("dialog", { id: "voice", "aria-labelledby": "voice-title" });
   const close = () => h("button", { type: "button", class: "link voice-close", "aria-label": "Close", onclick: () => box.close() }, icon("close", 22));
   const t = () => WORDS[language];
-  const placed = () => (facts.somewhere_else || !where() ? spot : { point: where(), name: facts.place || near || "Shared location" });
-  const missing = () => [!placed() && (facts.place ? "place (" + facts.place + " was not found, ask for a bigger area or another landmark)" : "place"), !(facts.people > 0) && facts.danger !== "standard" && "people", !facts.depth && "depth"].filter(Boolean);
+  const placed = () => voiceLocation(facts, where(), near, spot);
+  const customPending = () => facts.somewhere_else === true && !spot;
+  const missing = () => [facts.somewhere_else === undefined ? "current or different location" : !placed() && !customPending() && (facts.place ? "place (" + facts.place + " was not found, ask for a bigger area or another landmark)" : "place"), !(facts.people > 0) && (customPending() || facts.danger !== "standard") && "people", !facts.depth && "depth"].filter(Boolean);
 
   function choose() {
     box.replaceChildren(close(), div("voice-art", tide()),
@@ -209,7 +210,7 @@ export function talk(api, { where, city, done, form, notify, demo }) {
   }
   function show() {
     const at = placed(), fact = (symbol, label, value) => div("fact" + (value ? " known" : ""), icon(value ? "check" : symbol, 17), h("small", {}, label), h("strong", {}, value || "…"));
-    list.replaceChildren(fact("pin", t().place, at?.name), fact("people", t().people, facts.people > 0 ? String(facts.people) : ""), fact("water", t().depth, facts.depth ? t()[facts.depth] : ""));
+    list.replaceChildren(fact("pin", t().place, customPending() ? "Custom location" : at?.name), fact("people", t().people, facts.people > 0 ? String(facts.people) : ""), fact("water", t().depth, facts.depth ? t()[facts.depth] : ""));
     const live = call && !call.ended;
     actions.replaceChildren(...[
       reference ? live && div("voice-sent", icon("check", 22), t().sent) : (at || !live) && (facts.what || facts.people) && button(t().send, "send", () => void send(!live).then((r) => r.sent ? (call?.ended ? finished() : call?.send({ realtimeInput: { text: "(The caller pressed Send. The report was sent. Tell them what happens next.)" } })) : notify(r.reason)), "primary"),
@@ -223,15 +224,20 @@ export function talk(api, { where, city, done, form, notify, demo }) {
       if (["ankle", "knee", "waist", "chest"].includes(depth)) facts.depth = depth;
       if (["critical", "urgent", "standard"].includes(danger)) facts.danger = danger;
       if (typeof what === "string" && what) facts.what = what.slice(0, 400);
-      if (typeof somewhere_else === "boolean") facts.somewhere_else = somewhere_else;
-      if (typeof place === "string" && place && (place !== facts.place || area !== facts.area)) {
+      if (typeof somewhere_else === "boolean" && somewhere_else !== facts.somewhere_else) {
+        facts.somewhere_else = somewhere_else;
+        spot = null;
+        delete facts.place;
+        delete facts.area;
+      }
+      if (typeof place === "string" && place && !/^(custom|different|other|current|my|your)( location)?$/i.test(place.trim()) && (place !== facts.place || area !== facts.area)) {
         Object.assign(facts, { place: place.slice(0, 80), area });
         const found = await api.request("place", { place: place.slice(0, 200), ...(area ? { area: String(area).slice(0, 200) } : {}) }).catch(() => ({}));
         spot = found.point ? { ...found, approx: true } : null;
       }
       show();
       const need = missing();
-      return { missing: need, ready: !need.some((x) => x !== "depth"), already_sent: !!reference, place: placed()?.name ?? "" };
+      return { missing: need, custom_pending: customPending(), ready: !customPending() ? !need.some((x) => x !== "depth") : !need.length, already_sent: !!reference, place: placed()?.name ?? "" };
     }
     if (name === "send_report") return send(args.without_place === true);
     if (name === "end_call") { call.finish(); return { ok: true }; }
@@ -242,11 +248,12 @@ export function talk(api, { where, city, done, form, notify, demo }) {
     return (sending ??= (async () => {
       if (reference) return { sent: true };
       const at = placed();
-      if (!at && !lost) return { sent: false, reason: "The place is not known yet. Ask for it." };
+      if (customPending() && !facts.people) return { sent: false, reason: "Ask how many people need help." };
+      if (!at && !lost && !customPending()) return { sent: false, reason: "The place is not known yet. Ask for it." };
       const rescue = facts.people > 0 || facts.danger !== "standard";
       const { lat, lng, accuracy } = at?.point ?? {};
       try {
-        const { id } = await api.request("reports", { ...(at ? { point: { lat, lng, ...(accuracy ? { accuracy } : {}) } } : { city: city() }), place: at ? at.name.slice(0, 80) : "Location not given", details: (facts.what ?? "").slice(0, 480), priority: facts.danger ?? (rescue ? "urgent" : "standard"),
+        const { id } = await api.request("reports", { ...(at ? { point: { lat, lng, ...(accuracy ? { accuracy } : {}) } } : { city: city() }), place: at ? at.name.slice(0, 80) : customPending() ? facts.place || "Custom location" : "Location not given", details: (facts.what ?? "").slice(0, 480), priority: facts.danger ?? (rescue ? "urgent" : "standard"),
           depth: facts.depth ?? "unknown", people: facts.people > 0 ? facts.people : rescue ? 1 : 0, phone: "", via: "voice", ...(at?.approx ? { approx: true } : {}), ...(rescue && !(facts.people > 0) ? { atLeast: true } : {}) });
         reference = id;
         show();
@@ -269,4 +276,10 @@ export function talk(api, { where, city, done, form, notify, demo }) {
   document.body.append(box);
   choose();
   box.showModal();
+}
+
+export function voiceLocation(facts, point, near, spot) {
+  if (facts.somewhere_else === undefined) return null;
+  if (facts.somewhere_else || !point) return spot;
+  return { point, name: near || "Shared location" };
 }

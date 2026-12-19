@@ -7,6 +7,11 @@ export const categories = {
   info: { label: "Info", symbol: "observation", hint: "Flood observations" },
 };
 const bands = Object.keys(categories);
+const recentLimit = 10;
+export const reportFilters = {
+  ...categories,
+  recent: { label: "Recent", symbol: "log", hint: "Latest " + recentLimit + " reports and reminders, newest first" },
+};
 
 // Every report is in exactly one half of each pair, so verified + unverified and
 // located + unlocated both add up to the total. Verified means the administrator approved it.
@@ -46,7 +51,7 @@ export function emergencies(data, scope = "open", band = "", query = "", ring = 
     if ((scope === "devices" && !c.device) || (scope === "closed" && !c.closed) || (scope === "open" && c.closed)) continue;
     if (ring && !rings[ring].has(c)) continue;
     counts[key]++;
-    if (band && key !== band) continue;
+    if (band && band !== "recent" && key !== band) continue;
     if (terms.length) {
       const text = normalize([c.place, c.details, "#" + c.id.slice(0, 6), c.priority, categories[key].label,
         crews.get(c.id), c.depth, c.closed, r?.summary, c.device ? "phone" : "", c.approved ? "approved" : "unverified", r?.tier === "weak" ? "weak evidence" : "", c.point ? "" : "no location"].join(" "));
@@ -54,9 +59,13 @@ export function emergencies(data, scope = "open", band = "", query = "", ring = 
     }
     matches.push({ c, rank: bands.indexOf(key), handled: !!c.people && c.picked + c.assigned >= c.people });
   }
-  matches.sort((a, b) => Number(!!a.c.closed) - Number(!!b.c.closed) ||
+  const recent = Math.min(recentLimit, Object.values(counts).reduce((sum, n) => sum + n, 0));
+  if (band === "recent") {
+    matches.sort((a, b) => (b.c.raisedAt ?? b.c.created) - (a.c.raisedAt ?? a.c.created));
+    matches.splice(recentLimit);
+  } else matches.sort((a, b) => Number(!!a.c.closed) - Number(!!b.c.closed) ||
     (a.c.closed ? (b.c.updated - a.c.updated || b.c.created - a.c.created) :
       a.rank - b.rank || Number(a.handled) - Number(b.handled) ||
       (order.get(a.c.id) ?? -1) - (order.get(b.c.id) ?? -1) || b.c.created - a.c.created));
-  return { counts, open, devices, total: data.cases.length, rows: matches.map(({ c }) => c) };
+  return { counts, recent, open, devices, total: data.cases.length, rows: matches.map(({ c }) => c) };
 }

@@ -28,7 +28,17 @@
 .queue-scopes button span { font-weight: 550; }
 .queue-scopes button:hover { color: var(--ink); }
 .queue-scopes button[aria-pressed=true] { color: var(--blue-dark); background: white; box-shadow: 0 1px 4px #102c4924; }
-.urgency-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.band-recent { --accent: #6941b4; --wash: #f0ebff; }
+.urgency-grid { display: flex; flex-wrap: wrap; gap: 5px; container-type: inline-size; }
+.urgency-grid button { flex: 1 1 0; min-width: 0; }
+@container (max-width: 390px) {
+  .urgency-grid button span { font-size: clamp(10px, 3.1cqi, 12px); }
+  .urgency-grid button svg { width: 15px; }
+  .urgency-grid button div strong { font-size: 18px; }
+}
+@container (max-width: 325px) {
+  .urgency-grid button.band-recent { flex-basis: 100%; flex-direction: row; gap: 8px; }
+}
 .urgency-grid button {
   color: var(--accent);
   background: var(--wash);
@@ -149,7 +159,7 @@
   .urgency-grid button { padding: 6px 0; }
 }
 @media (max-width: 370px) {
-  .urgency-grid { gap: 4px; }
+  .urgency-grid { row-gap: 4px; }
   .urgency-grid button, .queue-scopes button { font-size: 12px; gap: 2px; }
   .urgency-grid strong { font-size: 20px; }
   .queue .suggestions summary { gap: 5px; padding: 10px 7px; font-size: 13px; }
@@ -227,3 +237,5 @@
   .ring.up .dial::before { display: none; }
   .ring .dial em { animation: none; }
 }
+.pill.again { background: #f0ebff; color: #6335a5; }
+.secondary.raised-confirmed:disabled { color: #11664b; background: #e4f6ee; box-shadow: none; opacity: 1; }
